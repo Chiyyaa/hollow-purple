@@ -48,3 +48,18 @@ const real=new VFX();for(const time of [-20,0,4.8])real.orb(ctx,100,100,10,'#ff2
 for(const x of [0,390])for(const y of [0,844])real.distortScene(ctx,14000,x,y,18,390,844,1,false);
 for(const aim of [{x:0,y:-1},{x:1,y:0},{x:-1,y:0},{x:0,y:1}]){real.phase='purple';real.center={x:195,y:422};real.aim=aim;real.enter('shot',15000,a,b,10,390,844);assert.ok(Number.isFinite(real.shot.end.x)&&Number.isFinite(real.shot.end.y));}
 console.log('PASS: summoned colors, compact fusion, pixel warping, straight launch ray, receding scale, 270ms impact, ripple cleanup and shot cap.');
+
+const energy=new VFX(),lights=[];
+energy.glow=(ctx,x,y,r,color,alpha)=>lights.push({r,color,alpha});
+energy.orb=(ctx,x,y,r)=>calls.push({x,y,r});
+energy.draw(ctx,'purple',1000,a,b,10,390,844);
+energy.draw(ctx,'purple',1190,a,b,10,390,844);
+const peak=calls.at(-1);
+energy.draw(ctx,'purple',1570,a,b,10,390,844);
+assert.ok(peak.r>calls.at(-1).r && peak.x===calls.at(-1).x && peak.y===calls.at(-1).y);
+energy.draw(ctx,'charging',2600,a,b,10,390,844,false,1600);
+assert.ok(lights.filter(l=>l.color==='#ffffff').length===2);
+assert.ok(lights.at(-1).alpha>lights.find(l=>l.color==='#b736ff').alpha);
+energy.draw(ctx,'charging',2600,a,b,10,390,844,true,1600);
+assert.ok(lights.at(-1).alpha<1);
+console.log('PASS: anchored pulse, white charge and gentle mode.');

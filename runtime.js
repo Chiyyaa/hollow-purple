@@ -110,6 +110,7 @@ class TechniqueVFX{
  ring(ctx,x,y,r,color,alpha){ctx.save();ctx.globalAlpha=Math.max(0,alpha);ctx.strokeStyle=color;ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,y,Math.max(.1,r),0,Math.PI*2);ctx.stroke();ctx.restore();}
  enter(state,now,a,b,r,W,H){
   if(state===this.phase)return;this.phase=state;
+  if(state==='purple')this.pulseAt=now;
   if(state==='fusing')this.fusion={at:now,a:{...(this.a||a)},b:{...(this.b||b)}};
   if(state==='shot'){
    const start={...this.center},aim=this.aim||{x:0,y:-1};
@@ -167,11 +168,25 @@ class TechniqueVFX{
    this.center=mid;this.radius=r*.58;
   }
   if(state==='purple'||state==='charging'){
-   const charge=state==='charging'?Math.min(1,(now-chargeAt)/950):0;
-   const x=mid.x,y=mid.y-(state==='charging'?r*.8:0),size=r*(.58-charge*.04);this.center={x,y};this.radius=size;
-   this.tint(ctx,W,H,1+charge*.38);this.distortScene(ctx,now,x,y,r,W,H,1,quiet,charge);
-   if(state==='charging')this.castingHalo(ctx,x,y,size,t,charge,W,H,quiet);
-   this.orb(ctx,x,y,size,'#b867ff',t,quiet);
+   const elapsed=Math.max(0,now-chargeAt);
+   const charge=state==='charging'?Math.min(1,elapsed/950):0;
+   const white=charge*charge*(3-2*charge);
+   const phase=Math.max(0,now-(this.pulseAt??now))/760;
+   const pulse=Math.sin(phase*2*Math.PI)*(quiet?.22:1);
+   const x=mid.x,y=mid.y-r*.8*Math.min(1,charge*5);
+   const size=r*(.58-charge*.04);
+   // Keep the tracked point and launch radius independent of the light pulse.
+   this.center={x,y};this.radius=size;
+   this.tint(ctx,W,H,1-white*.42);
+   this.distortScene(ctx,now,x,y,r,W,H,.94+.06*pulse-white*.24,quiet,charge);
+   this.energyWave(ctx,x,y,size,phase,white,quiet);
+   if(state==='charging')this.castingHalo(ctx,x,y,size,t,white,W,H,quiet);
+   this.orb(ctx,x,y,size*(1+.085*pulse),'#b867ff',t,quiet);
+   if(white>0){
+    const light=white*(quiet?.65:1);
+    this.glow(ctx,x,y,size*(2.3+.15*pulse),'#ffffff',light*.85);
+    this.glow(ctx,x,y,size*1.12,'#ffffff',light);
+   }
   }
   if(state==='shot'&&this.shot)this.projectile(ctx,now,W,H,quiet);
   this.a={...a};this.b={...b};
@@ -223,6 +238,19 @@ class TechniqueVFX{
    ctx.fillStyle=invert?'#fff':'#000';for(let k=0;k<42;k++){const a=k/42*Math.PI*2+.04*Math.sin(k*9),far=Math.hypot(s.W,s.H)*1.6,near=R*(3+(k%7)*2),spread=.004+(k%4)*.003;ctx.beginPath();ctx.moveTo(x+Math.cos(a)*near,y+Math.sin(a)*near);ctx.lineTo(x+Math.cos(a-spread)*far,y+Math.sin(a-spread)*far);ctx.lineTo(x+Math.cos(a+spread)*far,y+Math.sin(a+spread)*far);ctx.closePath();ctx.fill();}}
   this.glow(ctx,x,y,R*1.1,'#c868ff',1);ctx.fillStyle='#09020f';ctx.beginPath();ctx.arc(x,y,R,0,7);ctx.fill();this.ring(ctx,x,y,R*1.08,'#f2c9ff',1);ctx.restore();
  }
+ energyWave(ctx,x,y,r,phase,white,quiet){
+  ctx.save();ctx.globalCompositeOperation='screen';
+  for(const offset of [0,.5]){
+   const u=(phase+offset)%1,R=r*(2+6*u);
+   const wave=ctx.createRadialGradient(x,y,R*.53,x,y,R);
+   wave.addColorStop(0,'#a45bff00');
+   wave.addColorStop(.62,white>.45?'#ffffff':'#dcb2ff');
+   wave.addColorStop(1,'#b66aff00');
+   ctx.globalAlpha=Math.sin(u*Math.PI)*(1-u)*(quiet?.065:.27);
+   ctx.fillStyle=wave;ctx.fillRect(x-R,y-R,R*2,R*2);
+  }
+  ctx.restore();
+ }
  castingHalo(ctx,x,y,r,t,charge,W,H,quiet){
   // The reference is an optical pressure field, not an outlined magic circle.
   const R=Math.min(W,H)*.42,strength=charge*(quiet?.32:1);
@@ -234,13 +262,13 @@ class TechniqueVFX{
   for(let i=0;i<36;i++){
    const u=(i*.618+t*(.65+i%5*.07))%1,a=i*2.4+t*.2,d=R*(1-u)**2;
    ctx.globalAlpha=strength*Math.sin(u*Math.PI)*.72;
-   ctx.strokeStyle=i%3?'#cf72ff':'#fff0ff';ctx.lineWidth=.7+i%3*.45;
+   ctx.strokeStyle=i%5?'#ffffff':'#d592ff';ctx.lineWidth=.7+i%3*.45;
    ctx.beginPath();ctx.moveTo(x+d*Math.cos(a),y+d*Math.sin(a));
    ctx.lineTo(x+d*1.14*Math.cos(a+.024),y+d*1.14*Math.sin(a+.024));ctx.stroke();
   }
   ctx.restore();
-  this.glow(ctx,x,y,r*(3+charge),'#b736ff',.12+charge*.08);
-  ctx.save();ctx.globalCompositeOperation='screen';const reach=r*9+R*strength,g=ctx.createLinearGradient(x-reach,y,x+reach,y);g.addColorStop(0,'#e7aaff00');g.addColorStop(.5,'#ffe2ff88');g.addColorStop(1,'#e7aaff00');ctx.fillStyle=g;ctx.fillRect(x-reach,y-.5,reach*2,1);ctx.restore();
+  this.glow(ctx,x,y,r*(3+charge),'#b736ff',.12-charge*.05);
+  ctx.save();ctx.globalCompositeOperation='screen';const reach=r*9+R*strength,g=ctx.createLinearGradient(x-reach,y,x+reach,y);g.addColorStop(0,'#e7aaff00');g.addColorStop(.5,'#ffffffed');g.addColorStop(1,'#e7aaff00');ctx.globalAlpha=strength;ctx.fillStyle=g;ctx.fillRect(x-reach,y-.5-strength*.5,reach*2,1+strength);ctx.restore();
  }
  drawAftermath(ctx,now,W,H,quiet=false){
   this.aftermath=this.aftermath.filter(s=>now-s.at<3400);
