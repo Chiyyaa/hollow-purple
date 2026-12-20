@@ -30,10 +30,14 @@ class TechniqueVoice{
  stop(){for(const source of this.sources){try{source.stop();}catch{}}this.sources=[];this.nextAt=0;}
  cue(key,preview=false){
   if(!this.enabled&&!preview)return false;
-  const buffer=this.buffers[key];if(!buffer||buffer.bytes||!this.context||(!preview&&this.played.has(key)))return false;
+  if(!preview){
+   if(this.played.has('purple'))return false;
+   if(key==='purple'){this.stop();this.played.add('purple');}
+  }
+  const buffer=this.buffers[key];if(!buffer||buffer.bytes||!this.context||(!preview&&key!=='purple'&&this.played.has(key)))return false;
   if(!preview)this.played.add(key);
-  const source=this.context.createBufferSource();source.buffer=buffer;source.connect(this.bus);
-  const at=preview?this.context.currentTime:Math.max(this.context.currentTime,this.nextAt);source.start(at);this.nextAt=at+buffer.duration+.06;this.sources.push(source);source.onended=()=>{this.sources=this.sources.filter(x=>x!==source);};return true;
+  const source=this.context.createBufferSource();const rate=key==='purple'?1:1.2;source.playbackRate.value=rate;source.buffer=buffer;source.connect(this.bus);
+  const at=preview?this.context.currentTime:Math.max(this.context.currentTime,this.nextAt);source.start(at);this.nextAt=at+buffer.duration/rate+.06;this.sources.push(source);source.onended=()=>{this.sources=this.sources.filter(x=>x!==source);};return true;
  }
  setVolume(value){this.volume=value;if(this.bus)this.bus.gain.value=value;}
 }

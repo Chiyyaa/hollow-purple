@@ -73,6 +73,12 @@ function render(now){
  const dt=Math.min(.06,(now-frameAt)/1000||.016);frameAt=now;
  ctx.setTransform(dpr,0,0,dpr,0,0);const t=now/1000;
  const impactAge=vfx.shot?(now-vfx.shot.at)/1000:99;const grayscale=impactAge>=1.05&&impactAge<1.32?1:0;ctx.save();ctx.filter='grayscale('+Math.max(0,Math.min(1,grayscale))+') contrast('+(1+grayscale*(quiet?.4:6))+')';
+ if(!quiet&&phase==='shot'&&impactAge<1.9){
+  const hit=Math.max(0,impactAge-1.05),kick=Math.exp(-impactAge*11)+(impactAge>=1.05?Math.exp(-hit*5):0);
+  const zoom=1+.075*kick;
+  ctx.translate(W*.5+Math.sin(impactAge*94)*kick*7,H*.5+Math.sin(impactAge*123)*kick*9);
+  ctx.scale(zoom,zoom);ctx.translate(-W*.5,-H*.5);
+ }
  if(active&&video.readyState>=2){ctx.save();const s=Math.max(W/video.videoWidth,H/video.videoHeight),w=video.videoWidth*s,h=video.videoHeight*s;if(front){ctx.translate(W,0);ctx.scale(-1,1);}ctx.drawImage(video,(W-w)/2,(H-h)/2,w,h);ctx.restore();ctx.fillStyle='rgba(11,4,25,.10)';ctx.fillRect(0,0,W,H);}else background(now);
  ctx.restore();
  vfx.drawAftermath(ctx,now,W,H,quiet);
@@ -165,7 +171,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){music.paus
 addEventListener('pagehide',()=>{stopStream();music.pause();});
 
 
-function refreshVoices(){for(const key of ['blue','red','purple']){$('voiceName-'+key).textContent=(voice.names[key]||'尚未載入五條悟原聲')+(voice.buffers[key]?.duration?' · '+voice.buffers[key].duration.toFixed(1)+'秒':'');$('test-'+key).disabled=!voice.names[key];}}
+function refreshVoices(){for(const key of ['blue','red','purple']){$('voiceName-'+key).textContent=(voice.names[key]||'尚未載入五條悟原聲')+(voice.buffers[key]?.duration?' · '+(voice.buffers[key].duration/(key==='purple'?1:1.2)).toFixed(1)+'秒':'');$('test-'+key).disabled=!voice.names[key];}}
 document.addEventListener('voices-loaded',refreshVoices);
 for(const key of ['blue','red','purple']){
  $('voice-'+key).onchange=async e=>{const file=e.target.files[0];if(!file)return;try{await voice.import(key,file);refreshVoices();toast('已載入原聲：'+file.name);}catch(err){toast(err.message||'無法解碼音效，請選擇 MP3、WAV 或 M4A。');}};

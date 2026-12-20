@@ -31,7 +31,7 @@ class TechniqueVFX{
    this.aftermath.push(this.shot);if(this.aftermath.length>3)this.aftermath.shift();
   }
  }
- distortScene(ctx,now,x,y,r,W,H,power,quiet){
+ distortScene(ctx,now,x,y,r,W,H,power,quiet,charge=0){
   if(!ctx.canvas||power<=0)return;
   // Sample the actual camera composite, not a painted aura; reuse the small buffers.
   const R=Math.min(Math.min(W,H)*.48,Math.max(r*11,Math.min(W,H)*.36)),pad=24,N=Math.ceil((R+pad)*2),center=N/2;
@@ -40,7 +40,7 @@ class TechniqueVFX{
   const original=this.lens.getContext('2d'),warped=this.warp.getContext('2d'),sx=ctx.canvas.width/W,sy=ctx.canvas.height/H;
   original.clearRect(0,0,N,N);original.drawImage(ctx.canvas,(x-center)*sx,(y-center)*sy,N*sx,N*sy,0,0,N,N);
   warped.clearRect(0,0,N,N);warped.globalCompositeOperation='source-over';
-  const step=quiet?4:3,t=now/1000,amount=quiet?.4:1;
+  const step=quiet?4:3,t=now/1000,amount=quiet?.4:1+charge*(.45+.12*Math.sin(t*12));
   for(let row=Math.floor(pad);row<N-pad;row+=step){
    const dy=row-center,u=dy/R;if(Math.abs(u)>=1)continue;
    const chord=Math.sqrt(Math.max(0,R*R-dy*dy)),envelope=(1-u*u)**2;
@@ -80,7 +80,7 @@ class TechniqueVFX{
   if(state==='purple'||state==='charging'){
    const charge=state==='charging'?Math.min(1,(now-chargeAt)/950):0;
    const x=mid.x,y=mid.y-(state==='charging'?r*.8:0),size=r*(.58-charge*.04);this.center={x,y};this.radius=size;
-   this.tint(ctx,W,H,1);this.distortScene(ctx,now,x,y,r,W,H,1,quiet);
+   this.tint(ctx,W,H,1+charge*.38);this.distortScene(ctx,now,x,y,r,W,H,1,quiet,charge);
    if(state==='charging')this.castingHalo(ctx,x,y,size,t,charge,W,H,quiet);
    this.orb(ctx,x,y,size,'#b867ff',t,quiet);
   }
@@ -97,13 +97,17 @@ class TechniqueVFX{
    const dx=s.end.x-s.start.x,dy=s.end.y-s.start.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len,tail=Math.min(.18,ease),back=Math.max(0,ease-tail),base={x:s.start.x+dx*back,y:s.start.y+dy*back};
    ctx.save();ctx.globalCompositeOperation='screen';
    const g=ctx.createLinearGradient(base.x,base.y,p.x,p.y);g.addColorStop(0,'#9c18ff00');g.addColorStop(.6,'#c24bff88');g.addColorStop(1,'#f9caff');ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(base.x+nx*size*1.5,base.y+ny*size*1.5);ctx.quadraticCurveTo(base.x-dx*.03,base.y-dy*.03,base.x-nx*size*1.5,base.y-ny*size*1.5);ctx.closePath();ctx.fill();ctx.restore();
+   const flash=Math.max(0,1-age/.28)*(quiet?.2:1);
+   this.glow(ctx,s.start.x,s.start.y,s.r*6,'#e293ff',flash);
+   this.ring(ctx,s.start.x,s.start.y,s.W*(.02+.52*(1-flash)),'#f3bcff',flash*.85);
+   this.glow(ctx,p.x,p.y,size*2.5,'#ad38ff',.68);
    this.orb(ctx,p.x,p.y,size,'#b867ff',now/1000,quiet);
   }
   if(age>=1.05&&age<1.32)this.impact(ctx,s,age,quiet);
   ctx.restore();
  }
  impact(ctx,s,age,quiet){
-  const x=s.end.x,y=s.end.y,R=Math.max(2,s.r*.55),invert=Math.floor((age-1.05)*30)%5<2;
+  const x=s.end.x,y=s.end.y,R=Math.max(3,s.r*1.45),invert=Math.floor((age-1.05)*30)%5<2;
   ctx.save();if(!quiet){ctx.fillStyle=invert?'#fff':'#000';ctx.globalAlpha=.10;ctx.fillRect(0,0,s.W,s.H);ctx.globalAlpha=1;
    // Brief tapered manga impact rays converge on the distant core.
    ctx.fillStyle=invert?'#fff':'#000';for(let k=0;k<42;k++){const a=k/42*Math.PI*2+.04*Math.sin(k*9),far=Math.hypot(s.W,s.H)*1.6,near=R*(3+(k%7)*2),spread=.004+(k%4)*.003;ctx.beginPath();ctx.moveTo(x+Math.cos(a)*near,y+Math.sin(a)*near);ctx.lineTo(x+Math.cos(a-spread)*far,y+Math.sin(a-spread)*far);ctx.lineTo(x+Math.cos(a+spread)*far,y+Math.sin(a+spread)*far);ctx.closePath();ctx.fill();}}
@@ -111,15 +115,32 @@ class TechniqueVFX{
  }
  castingHalo(ctx,x,y,r,t,charge,W,H,quiet){
   // The reference is an optical pressure field, not an outlined magic circle.
+  const R=Math.min(W,H)*.42,strength=charge*(quiet?.32:1);
+  ctx.save();
+  const shade=ctx.createRadialGradient(x,y,0,x,y,R*1.7);
+  shade.addColorStop(0,'#19043000');shade.addColorStop(1,'#13032299');
+  ctx.globalAlpha=strength;ctx.fillStyle=shade;ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='screen';
+  for(let i=0;i<36;i++){
+   const u=(i*.618+t*(.65+i%5*.07))%1,a=i*2.4+t*.2,d=R*(1-u)**2;
+   ctx.globalAlpha=strength*Math.sin(u*Math.PI)*.72;
+   ctx.strokeStyle=i%3?'#cf72ff':'#fff0ff';ctx.lineWidth=.7+i%3*.45;
+   ctx.beginPath();ctx.moveTo(x+d*Math.cos(a),y+d*Math.sin(a));
+   ctx.lineTo(x+d*1.14*Math.cos(a+.024),y+d*1.14*Math.sin(a+.024));ctx.stroke();
+  }
+  ctx.restore();
   this.glow(ctx,x,y,r*(3+charge),'#b736ff',.12+charge*.08);
-  ctx.save();ctx.globalCompositeOperation='screen';const reach=r*9,g=ctx.createLinearGradient(x-reach,y,x+reach,y);g.addColorStop(0,'#e7aaff00');g.addColorStop(.5,'#ffe2ff88');g.addColorStop(1,'#e7aaff00');ctx.fillStyle=g;ctx.fillRect(x-reach,y-.5,reach*2,1);ctx.restore();
+  ctx.save();ctx.globalCompositeOperation='screen';const reach=r*9+R*strength,g=ctx.createLinearGradient(x-reach,y,x+reach,y);g.addColorStop(0,'#e7aaff00');g.addColorStop(.5,'#ffe2ff88');g.addColorStop(1,'#e7aaff00');ctx.fillStyle=g;ctx.fillRect(x-reach,y-.5,reach*2,1);ctx.restore();
  }
  drawAftermath(ctx,now,W,H,quiet=false){
   this.aftermath=this.aftermath.filter(s=>now-s.at<3400);
   for(const s of this.aftermath){const age=(now-s.at)/1000;if(age<1.32)continue;
    const u=Math.min(1,(age-1.32)/1.8),power=(1-u)**2;
    const x=s.end.x*W/s.W,y=s.end.y*H/s.H;
-   this.tint(ctx,W,H,power*.65);this.distortScene(ctx,now,x,y,Math.min(W,H)*(.035+u*.18),W,H,power*.95,quiet);
+   const waveAge=(age-1.32),burst=Math.max(0,1-waveAge/.56)*(quiet?.2:1);
+   this.glow(ctx,x,y,Math.min(W,H)*(.065+waveAge*.24),'#da83ff',burst);
+   this.ring(ctx,x,y,Math.min(W,H)*(.04+waveAge*1.4),'#f8caff',burst);
+   this.tint(ctx,W,H,power);this.distortScene(ctx,now,x,y,Math.min(W,H)*(.035+u*.18),W,H,power*.95,quiet);
    ctx.save();ctx.globalCompositeOperation='screen';for(let k=0;k<3;k++){const wave=u-k*.09;if(wave<0)continue;this.ring(ctx,x,y,Math.min(W,H)*(.03+wave*.95),'#d791ff',power*(1-wave)*.3);}
    this.glow(ctx,x,y,Math.min(W,H)*(.02+u*.1),'#b742ff',power*.3);ctx.restore();
   }
