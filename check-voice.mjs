@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const Voice=vm.runInNewContext(readFileSync('voice.js','utf8')+';TechniqueVoice',{window:{},document:{}});
+const voice=new Voice(),scheduled=[];
+voice.context={currentTime:10,createBufferSource:()=>({connect(){},start(at){scheduled.push(at);},stop(){}})};
+voice.bus={};voice.buffers={blue:{duration:1.8},red:{duration:1.9},purple:{duration:2.4}};
+assert.equal(voice.cue('blue'),true);assert.equal(voice.cue('blue'),false);
+assert.equal(voice.cue('red'),true);assert.equal(voice.cue('purple'),true);
+assert.ok(scheduled[1]>scheduled[0]+1.8);assert.ok(scheduled[2]>scheduled[1]+1.9);
+voice.enabled=false;assert.equal(voice.cue('red',false),false);
+voice.round();voice.enabled=true;assert.equal(voice.cue('blue'),true);
+assert.equal(scheduled.at(-1),10);
+console.log('PASS: distinct voice cues, once-per-round playback, non-overlapping queue, mute and reset.');

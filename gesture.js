@@ -18,6 +18,12 @@ export function analyse(p){
  return {kind,gap,closure,flags};
 }
 export function classify(p){return analyse(p).kind;}
+export function shotDirection(p,handedness='Right',mirrored=false){
+ const wrist=p[0],tip=p[8],dx=tip.x-wrist.x,dy=tip.y-wrist.y,length=Math.hypot(dx,dy)||1;
+ const side=(handedness==='Left'?-1:1)*(mirrored?-1:1);
+ const x=dx/length+side*.5,y=Math.abs(dy/length)>.15?dy/length:-.75,n=Math.hypot(x,y)||1;
+ return {x:x/n,y:y/n};
+}
 export class Technique{
  constructor(){this.reset();}
  reset(){this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}

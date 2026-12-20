@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),canvas=$('fx'),ctx=canvas.getContext('2d',{alpha:false}),video=$('camera'),music=$('music');
-const machine=new Technique(),vfx=new TechniqueVFX();
-let drawPoints=null,frameAt=0,pendingVideo=null,mixJob=null;
+const machine=new Technique(),vfx=new TechniqueVFX(),voice=new TechniqueVoice();
+let handSide="Right",drawPoints=null,frameAt=0,pendingVideo=null,mixJob=null;
 let W=innerWidth,H=innerHeight,dpr=1,stream=null,tracker=null,active=false,demo=false,front=false,busy=false,lastVideo=-1,lastDetect=0,seen=0,points=null,phase='idle',t0=0,quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let audioURL=null,musicOn=false,audioContext=null,audioDest=null,audioSource=null,recorder=null,chunks=[],capture=null;
 music.volume=.65;
@@ -10,7 +10,7 @@ const labels={fusing:['蒼赫融合','牽引・交織・壓縮'],charging:['茈�
 function toast(text){$('toast').textContent=text;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',6500);}
 function resize(){W=$('stage').clientWidth;H=$('stage').clientHeight;dpr=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);}
 addEventListener('resize',resize);resize();
-function setPhase(value){if(phase===value)return;phase=value;$('technique').textContent=labels[value][0];$('hint').textContent=labels[value][1];document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',el.dataset.step===value));if(value==='purple'&&!quiet)navigator.vibrate?.(35);}
+function setPhase(value){if(phase===value)return;phase=value;if(value==='blue')voice.cue('blue');if(value==='red')voice.cue('red');if(value==='dual'){voice.cue('blue');voice.cue('red');}if(value==='purple')voice.cue('purple');if(value==='idle')voice.played.clear();$('technique').textContent=labels[value][0];$('hint').textContent=labels[value][1];document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',el.dataset.step===value));if(value==='purple'&&!quiet)navigator.vibrate?.(35);}
 function setStatus(text,ready=false){$('status').textContent=text;$('statusDot').classList.toggle('on',ready);}
 async function loadTracker(){
  if(tracker)return;
@@ -26,7 +26,7 @@ function showLive(){ $('intro').hidden=true;$('liveInfo').hidden=false;['flip','
 async function openCamera(){
  if(!isSecureContext){toast('鏡頭需要 HTTPS 網址或 localhost，請使用網站連結開啟。');return;}
  if(!navigator.mediaDevices?.getUserMedia){toast('此瀏覽器不支援鏡頭，請使用手機 Chrome 或 Safari。');return;}
- if(busy)return;busy=true;const id=++requestId;$('start').disabled=true;$('start').textContent='鏡頭與模型準備中…';
+ if(busy)return;voice.unlock().catch(()=>{});voice.round();busy=true;const id=++requestId;$('start').disabled=true;$('start').textContent='鏡頭與模型準備中…';
  try{
   stopStream();demo=false;
   const cameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:front?'user':'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
@@ -38,15 +38,15 @@ async function openCamera(){
  finally{busy=false;$('start').disabled=false;$('start').innerHTML='開啟鏡頭 <span>啟動術式</span>';}
 }
 function stopStream(){stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;}
-function reset(){requestId++;if(recorder?.state==='recording')recorder.stop();stopStream();active=false;demo=false;points=null;machine.reset();vfx.clear();drawPoints=null;setPhase('idle');$('mode').textContent='INTERACTIVE CAMERA';$('intro').hidden=false;$('liveInfo').hidden=true;['flip','record','restart','stop'].forEach(x=>$(x).hidden=true);setStatus('等待啟動');music.pause();}
-function startDemo(){reset();demo=true;t0=performance.now();showLive();$('flip').hidden=true;setStatus('手勢效果示範',true);}
+function reset(){requestId++;voice.stop();if(recorder?.state==='recording')recorder.stop();stopStream();active=false;demo=false;points=null;machine.reset();vfx.clear();drawPoints=null;setPhase('idle');$('mode').textContent='INTERACTIVE CAMERA';$('intro').hidden=false;$('liveInfo').hidden=true;['flip','record','restart','stop'].forEach(x=>$(x).hidden=true);setStatus('等待啟動');music.pause();}
+function startDemo(){reset();voice.unlock().then(()=>{if(demo)voice.cue('blue');}).catch(()=>{});voice.round();demo=true;t0=performance.now();showLive();$('flip').hidden=true;setStatus('手勢效果示範',true);}
 function mapped(p){const scale=Math.max(W/video.videoWidth,H/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;return {x:(front?1-p.x:p.x)*vw+(W-vw)/2,y:p.y*vh+(H-vh)/2};}
 function smooth(p){return p.map((v,i)=>points?{x:points[i].x+(v.x-points[i].x)*.62,y:points[i].y+(v.y-points[i].y)*.62}:v);}
 function detection(now){
  if(!active||video.readyState<2||video.currentTime===lastVideo||now-lastDetect<55)return;
  lastVideo=video.currentTime;lastDetect=now;
  try{const result=tracker.detectForVideo(video,now);
-  if(result.landmarks.length){const hand=result.landmarks[0];points=hand.map(mapped);seen=now;const state=machine.update(analyse(hand),now);setPhase(state);setStatus('手勢追蹤中',true);$('hint').textContent=labels[state][1];}
+  if(result.landmarks.length){const hand=result.landmarks[0];handSide=result.handedness?.[0]?.[0]?.categoryName||'Right';points=hand.map(mapped);seen=now;const state=machine.update(analyse(hand),now);setPhase(state);setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=labels[state][1];}
   else if(now-seen>450){points=null;machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
  }catch{active=false;stopStream();toast('手勢辨識暫停，請重新啟動鏡頭。');reset();}
 }
@@ -73,13 +73,15 @@ function render(now){
  requestAnimationFrame(render);detection(now);
  const dt=Math.min(.06,(now-frameAt)/1000||.016);frameAt=now;
  ctx.setTransform(dpr,0,0,dpr,0,0);const t=now/1000;
+ const impactAge=vfx.shot?(now-vfx.shot.at)/1000:99;const grayscale=phase==='shot'?1:Math.max(0,1-(impactAge-2.4)/1.2);ctx.save();ctx.filter='grayscale('+Math.max(0,Math.min(1,grayscale))+') contrast('+(1+grayscale*.1)+')';
  if(active&&video.readyState>=2){ctx.save();const s=Math.max(W/video.videoWidth,H/video.videoHeight),w=video.videoWidth*s,h=video.videoHeight*s;if(front){ctx.translate(W,0);ctx.scale(-1,1);}ctx.drawImage(video,(W-w)/2,(H-h)/2,w,h);ctx.restore();ctx.fillStyle='rgba(11,4,25,.10)';ctx.fillRect(0,0,W,H);}else background(now);
+ ctx.restore();
  vfx.drawAftermath(ctx,now,W,H,quiet);
  if(!active&&!demo){const x=W*(W<650?.76:.7),y=H*.4,r=W<650?23:42;vfx.orb(ctx,x-25,y-32,r*.7,'#328aff',t,quiet);orb(x+25,y+32,r*.7,colors.red,-t);return;}
  let a,b,r=Math.min(W,H)*.04;
  if(demo){
   const cycle=(now-t0)%23000,base=now-cycle;
-  a={x:W*.39,y:H*.51};b={x:W*.61,y:H*.51};
+  a={x:W*.39,y:H*.51};b={x:W*.61,y:H*.51};vfx.aim={x:.38,y:-.92};
   if(cycle<2000)setPhase('blue');
   else if(cycle<4300)setPhase('dual');
   else if(cycle<5300)setPhase('fusing');
@@ -93,7 +95,7 @@ function render(now){
   if(points){
    const k=1-Math.exp(-dt*19);
    drawPoints=points.map((p,i)=>drawPoints?{x:drawPoints[i].x+(p.x-drawPoints[i].x)*k,y:drawPoints[i].y+(p.y-drawPoints[i].y)*k}:p);
-   a=drawPoints[8];b=drawPoints[12];r=Math.max(13,Math.min(32,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.18));
+   vfx.aim=shotDirection(drawPoints,handSide,front);a=drawPoints[8];b=drawPoints[12];r=Math.max(13,Math.min(32,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.18));
   }else if(['fusing','purple','charging','shot'].includes(phase)){a=vfx.a||{x:W*.47,y:H*.52};b=vfx.b||{x:W*.53,y:H*.52};r=vfx.radius/1.4||20;}
   else return;
  }
@@ -111,7 +113,7 @@ music.onerror=()=>toast('音軌無法讀取，請選擇 MP4、MP3 或 M4A；仍�
 $('volume').oninput=e=>music.volume=Number(e.target.value);$('lowFlash').checked=quiet;$('lowFlash').onchange=e=>quiet=e.target.checked;
 $('help').onclick=()=>$('guide').showModal();$('settings').onclick=()=>$('options').showModal();document.querySelectorAll('dialog .close').forEach(el=>el.onclick=()=>el.closest('dialog').close());
 $('guide').querySelector('.close-guide').onclick=()=>$('guide').close();
-$('restart').onclick=()=>{machine.reset();vfx.clear();setPhase('idle');};
+$('restart').onclick=()=>{machine.reset();vfx.clear();voice.round();setPhase('idle');};
 $('start').onclick=openCamera;$('demo').onclick=startDemo;$('stop').onclick=reset;
 $('flip').onclick=async()=>{if(busy)return;front=!front;if(recorder?.state==='recording')recorder.stop();await openCamera();};
 
@@ -123,6 +125,7 @@ async function record(){
  if(!window.MediaRecorder||!canvas.captureStream){toast('此瀏覽器不支援錄影，可使用手機內建螢幕錄影。');return;}
  try{
   capture=canvas.captureStream(30);
+  if(voice.enabled&&Object.keys(voice.buffers).length&&$('recordVoice').checked){await voice.unlock();for(const track of voice.out.stream.getAudioTracks())capture.addTrack(track.clone());}
   const type=['video/webm;codecs=vp8','video/mp4','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
   const local=new MediaRecorder(capture,type?{mimeType:type,videoBitsPerSecond:6000000}:{});recorder=local;const data=[];
   local.ondataavailable=e=>{if(e.data.size)data.push(e.data);};
@@ -133,13 +136,14 @@ async function record(){
 async function mixMusic(){
  if(!pendingVideo||mixJob)return;
  const original=pendingVideo,job={cancelled:false};mixJob=job;$('downloadMusic').disabled=true;
- const clip=document.createElement('video'),mixCanvas=document.createElement('canvas');clip.muted=true;clip.playsInline=true;const url=URL.createObjectURL(original);clip.src=url;
+ const clip=document.createElement('video'),mixCanvas=document.createElement('canvas');clip.muted=false;clip.volume=1;clip.playsInline=true;const url=URL.createObjectURL(original);clip.src=url;
  let exportStream=null,encoder=null,raf=0;
  try{
   if(!audioContext){audioContext=new AudioContext();audioSource=audioContext.createMediaElementSource(music);audioDest=audioContext.createMediaStreamDestination();audioSource.connect(audioDest);}
   await audioContext.resume();
   await new Promise((resolve,reject)=>{clip.onloadedmetadata=resolve;clip.onerror=reject;clip.load();});
   if(job.cancelled)return;
+  const clipSource=audioContext.createMediaElementSource(clip);clipSource.connect(audioDest);
   mixCanvas.width=clip.videoWidth;mixCanvas.height=clip.videoHeight;const g=mixCanvas.getContext('2d',{alpha:false});
   exportStream=mixCanvas.captureStream(30);for(const track of audioDest.stream.getAudioTracks())exportStream.addTrack(track.clone());
   const type=['video/webm;codecs=vp8,opus','video/mp4','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
@@ -160,3 +164,13 @@ $('exportDialog').addEventListener('cancel',e=>{if(mixJob)e.preventDefault();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){music.pause();if(active||busy)reset();if(demo)reset();}});
 addEventListener('pagehide',()=>{stopStream();music.pause();});
 
+
+function refreshVoices(){for(const key of ['blue','red','purple']){$('voiceName-'+key).textContent=(voice.names[key]||'尚未載入五條悟原聲')+(voice.buffers[key]?.duration?' · '+voice.buffers[key].duration.toFixed(1)+'秒':'');$('test-'+key).disabled=!voice.names[key];}}
+document.addEventListener('voices-loaded',refreshVoices);
+for(const key of ['blue','red','purple']){
+ $('voice-'+key).onchange=async e=>{const file=e.target.files[0];if(!file)return;try{await voice.import(key,file);refreshVoices();toast('已載入原聲：'+file.name);}catch(err){toast(err.message||'無法解碼音效，請選擇 MP3、WAV 或 M4A。');}};
+ $('test-'+key).onclick=async()=>{await voice.unlock();voice.stop();voice.cue(key,true);};
+}
+$('voiceEnabled').onchange=e=>{voice.enabled=e.target.checked;if(!voice.enabled)voice.stop();};
+$('voiceVolume').oninput=e=>voice.setVolume(Number(e.target.value));
+refreshVoices();

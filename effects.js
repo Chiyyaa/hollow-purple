@@ -14,7 +14,8 @@ class TechniqueVFX{
   if(state===this.phase)return;this.phase=state;
   if(state==='fusing'){this.fusion={at:now,a:this.a||a,b:this.b||b};}
   if(state==='shot'){
-   const start={...this.center};this.shot={at:now,start,end:{x:W*.5+(start.x-W*.5)*.18,y:H*.25},r:this.radius||r};
+   const start={...this.center},aim=this.aim||{x:0,y:-1},distance=Math.min(W,H)*1.1;
+   this.shot={at:now,start,end:{x:Math.max(W*.08,Math.min(W*.92,start.x+aim.x*distance)),y:Math.max(H*.1,Math.min(H*.88,start.y+aim.y*distance))},r:this.radius||r};
    this.aftermath.push({at:now,start:{...start},end:{...this.shot.end},r:this.shot.r,W,H,seed:now*.001});
    if(this.aftermath.length>3)this.aftermath.shift();
    this.burst(start.x,start.y,60,'#bd68ff',300,now);
@@ -30,13 +31,22 @@ class TechniqueVFX{
   for(let k=0;k<=16;k++){const u=k/16,n=Math.sin(u*Math.PI)*Math.sin(k*2.7+t*13)*10;const x=a.x+dx*u-dy/len*n,y=a.y+dy*u+dx/len*n;k?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();ctx.restore();
  }
  orb(ctx,x,y,r,color,t,quiet=false){
-  const blue=color==='#328aff',elemental=blue||color==='#ff284c';
-  this.glow(ctx,x,y,blue?r*.9:r,color,blue?.82:1);
-  ctx.save();ctx.globalCompositeOperation=blue?'source-over':'lighter';ctx.strokeStyle=blue?'#53c7ff':color;ctx.lineWidth=blue?1:1.4;
-  for(let j=0;j<3;j++){ctx.beginPath();for(let k=0;k<=56;k++){const a=k/56*Math.PI*2,rr=r*(1+.12*Math.sin(a*7+t*5+j)+.06*Math.cos(a*11-t*4));let px=x+Math.cos(a)*rr,py=y+Math.sin(a)*rr;k?ctx.lineTo(px,py):ctx.moveTo(px,py);}ctx.stroke();}
-  if(!elemental)for(let j=0;j<3;j++)this.ring(ctx,x,y,r*(1.6+j*.4),color,.6,.3+j*.09,t*(j%2?-.7:.6)+j);
-  const count=quiet?8:22;ctx.fillStyle=color;
-  for(let k=0;k<count;k++){const a=k*2.399+t*(k%2?1.2:-1),rr=r*(1.3+((k*.13+t*.23)%1)*2);ctx.globalAlpha=.7*(1-(rr/r-1.3)/2);ctx.fillRect(x+Math.cos(a)*rr,y+Math.sin(a)*rr,1.8,1.8);}ctx.restore();
+  const blue=color==='#328aff',red=color==='#ff284c',pulse=1+Math.sin(t*3.1)*.025,rr=r*pulse;
+  ctx.save();
+  const aura=ctx.createRadialGradient(x,y,rr*.35,x,y,rr*3.6);
+  aura.addColorStop(0,blue?'#096dff88':red?'#ff123da0':'#9739ff95');aura.addColorStop(.3,color+'65');aura.addColorStop(.62,color+'1c');aura.addColorStop(1,color+'00');ctx.fillStyle=aura;ctx.fillRect(x-rr*3.6,y-rr*3.6,rr*7.2,rr*7.2);
+  const body=ctx.createRadialGradient(x-rr*.12,y-rr*.14,0,x,y,rr*1.16);
+  body.addColorStop(0,blue?'#c8f9ff':red?'#fff1e9':'#fff3ff');body.addColorStop(.12,blue?'#a0e6ff':red?'#ffe5e6':'#f6d6ff');body.addColorStop(.38,blue?'#3f9dff':red?'#ff6880':'#d36cff');body.addColorStop(.7,blue?'#0759e9':red?'#ec1236':'#8919dc');body.addColorStop(.92,blue?'#002c97cc':red?'#950925cc':'#45098dcc');body.addColorStop(1,color+'00');
+  ctx.fillStyle=body;ctx.beginPath();ctx.arc(x,y,rr*1.18,0,Math.PI*2);ctx.fill();
+  ctx.globalCompositeOperation='screen';
+  // Clouds and inward wisps give the sphere volume without a drawn outline.
+  for(let k=0;k<(quiet?6:13);k++){
+   const a=k*2.399+t*(k%2?.21:-.27),rad=rr*(.25+((k*.137+t*.09)%1)*1.05),px=x+Math.cos(a)*rad,py=y+Math.sin(a)*rad;
+   const cloud=ctx.createRadialGradient(px,py,0,px,py,rr*.65);cloud.addColorStop(0,color+'48');cloud.addColorStop(.5,color+'16');cloud.addColorStop(1,color+'00');ctx.fillStyle=cloud;ctx.fillRect(px-rr*.65,py-rr*.65,rr*1.3,rr*1.3);
+  }
+  const count=quiet?8:24;ctx.fillStyle=blue?'#58baff':red?'#ff4e65':'#d880ff';
+  for(let k=0;k<count;k++){const u=(k*.137+t*.15)%1,a=k*2.399+t*.1,rad=rr*(1.3+(1-u)*1.5);ctx.globalAlpha=u*.45;ctx.beginPath();ctx.arc(x+Math.cos(a)*rad,y+Math.sin(a)*rad,.5+u*.9,0,7);ctx.fill();}
+  ctx.restore();
  }
  corona(ctx,x,y,r,t,charge,quiet){
   this.orb(ctx,x,y,r,'#b867ff',t,quiet);ctx.save();ctx.globalCompositeOperation='lighter';
@@ -76,6 +86,7 @@ class TechniqueVFX{
    // Hover above the closed fingertips; keep the compressed core visible.
    const x=mid.x,y=mid.y-(state==='charging'?r*1.5:0);this.center={x,y};this.radius=size;
    const g=ctx.createRadialGradient(x,y,1,x,y,H*.65);g.addColorStop(0,'#9b42ff25');g.addColorStop(1,'#9b42ff00');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+   this.castingHalo(ctx,x,y,size,t,charge,W,H,quiet);
    this.corona(ctx,x,y,size,t,charge,quiet);
    for(let k=0;k<(quiet?12:36);k++){const u=(t*.65+k/36)%1,angle=k*2.399-t*.5,rr=r*(2+(1-u)*8);this.glow(ctx,x+Math.cos(angle)*rr,y+Math.sin(angle)*rr,.5+u*.8,'#dca4ff',u*.7);}
    this.ring(ctx,x,y,r*(2.5+charge*1.2),'#c48dff',.5,.35,t);
@@ -108,6 +119,26 @@ class TechniqueVFX{
    for(let k=0;k<3;k++){const wave=Math.max(0,blast-k*.12);this.ring(ctx,end.x,end.y,8+wave*W*.9,k%2?'#8c7dff':'#dfadff',Math.max(0,fade-k*.15)*.7,.68+k*.12);}
    if(!quiet&&blast<.2){ctx.fillStyle='rgba(201,158,255,'+(.2-blast)*.6+')';ctx.fillRect(0,0,W,H);}
   }
+  ctx.restore();
+ }
+ castingHalo(ctx,x,y,r,t,charge,W,H,quiet){
+  const R=Math.min(W*.55,H*.32)*(1+charge*.06);
+  ctx.save();ctx.globalCompositeOperation='screen';
+  const field=ctx.createRadialGradient(x,y,R*.25,x,y,R*1.16);
+  field.addColorStop(0,'#28104700');field.addColorStop(.3,'#58179d10');field.addColorStop(.58,'#7c22ca38');field.addColorStop(.81,'#8a36d965');field.addColorStop(.9,'#c17cff85');field.addColorStop(.95,'#7627d747');field.addColorStop(1,'#2c0c5c00');ctx.fillStyle=field;ctx.fillRect(x-R*1.16,y-R*1.16,R*2.32,R*2.32);
+  for(let j=0;j<3;j++){
+   ctx.beginPath();for(let k=0;k<=128;k++){const a=k/128*Math.PI*2,rad=R*(.95+j*.018+.005*Math.sin(a*13+t*.9+j));const px=x+Math.cos(a)*rad,py=y+Math.sin(a)*rad;k?ctx.lineTo(px,py):ctx.moveTo(px,py);}
+   ctx.strokeStyle=j===1?'rgba(218,175,255,.65)':'rgba(147,88,230,.3)';ctx.lineWidth=j===1?1.3:4;ctx.stroke();
+  }
+  const stars=quiet?8:24;
+  for(let k=0;k<stars;k++){
+   const a=k/stars*Math.PI*2+t*.025,px=x+Math.cos(a)*R*.97,py=y+Math.sin(a)*R*.97,intensity=.5+.35*Math.sin(t*1.5+k*4.3);
+   this.glow(ctx,px,py,1.1+intensity*1.2,'#c795ff',intensity);
+   ctx.strokeStyle='rgba(239,215,255,'+intensity*.7+')';ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(px-3,py);ctx.lineTo(px+3,py);ctx.moveTo(px,py-4);ctx.lineTo(px,py+4);ctx.stroke();
+  }
+  const beam=ctx.createLinearGradient(x-R*1.3,y,x+R*1.3,y);
+  beam.addColorStop(0,'#be65ff00');beam.addColorStop(.25,'#b85fff55');beam.addColorStop(.48,'#f7d8ffcc');beam.addColorStop(.5,'#fff4ff');beam.addColorStop(.52,'#f7d8ffcc');beam.addColorStop(.75,'#b85fff55');beam.addColorStop(1,'#be65ff00');ctx.fillStyle=beam;ctx.globalAlpha=quiet?.4:.65;ctx.fillRect(x-R*1.3,y-.8,R*2.6,1.6);ctx.globalAlpha=.14;ctx.fillRect(x-R*1.3,y-5,R*2.6,10);
+  ctx.globalAlpha=quiet?.25:.65;ctx.strokeStyle='#f4d4ff';ctx.lineWidth=.85;ctx.beginPath();ctx.moveTo(x,y-r*4.5);ctx.lineTo(x,y+r*4.5);ctx.stroke();
   ctx.restore();
  }
  drawAftermath(ctx,now,W,H,quiet=false){

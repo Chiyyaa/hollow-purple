@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 let fills=0,stops=[];
-const ctx=new Proxy({createRadialGradient:()=>({addColorStop:(at,color)=>stops.push(color)}),fill:()=>fills++},{get:(o,k)=>o[k]||(()=>{}),set:(o,k,v)=>(o[k]=v,true)});
+const ctx=new Proxy({createRadialGradient:()=>({addColorStop:(at,color)=>stops.push(color)}),createLinearGradient:()=>({addColorStop(){}}),fill:()=>fills++},{get:(o,k)=>o[k]||(()=>{}),set:(o,k,v)=>(o[k]=v,true)});
 const VFX=vm.runInNewContext(readFileSync('effects.js','utf8')+';TechniqueVFX',{document:{createElement:()=>({getContext:()=>ctx})}});
 const fx=new VFX(),a={x:180,y:450},b={x:210,y:450};
 const calls=[],realOrb=fx.orb;fx.orb=(ctx,x,y,r,color)=>calls.push({x,y,color});

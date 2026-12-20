@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {classify,Technique} from './gesture.js';
+import {classify,Technique,shotDirection} from './gesture.js';
 function hand(open,separation=.22){
  const p=Array.from({length:21},()=>({x:.5,y:.7,z:0}));p[0]={x:.5,y:.92,z:0};
  [5,9,13,17].forEach((m,i)=>{const x=.32+i*.12;p[m]={x,y:.65,z:0};p[m+1]={x,y:.49,z:0};p[m+2]={x,y:.4,z:0};p[m+3]=open.includes(i)?{x,y:.27,z:0}:{x:x+.025,y:.64,z:0};});
@@ -10,6 +10,10 @@ assert.equal(classify(hand([0])),'blue');assert.equal(classify(hand([1])),'red')
 assert.equal(classify(hand([0,1])),'dual');assert.equal(classify(hand([0,1],.05)),'merge');
 assert.equal(classify(hand([0,1,2,3])),'open');assert.equal(classify(hand([0,1,2])),'open');
 assert.equal(classify(hand([])),'fist');
+const l=shotDirection(hand([0]),'Left'),r=shotDirection(hand([0]),'Right');
+assert.ok(l.x<0&&r.x>0,'Left and right hands launch toward distinct screen sides');
+const mirror=hand([0]).map(p=>({...p,x:1-p.x}));
+assert.ok(Math.abs(shotDirection(mirror,'Left',true).x+l.x)<1e-9,'Front camera mirrors aim without swapping physical handedness');
 // Rotating the hand in 3D must preserve extension classification.
 const tilted=hand([0]).map(p=>({x:p.x,y:p.y*.5,z:p.y*Math.sqrt(.75)}));assert.equal(classify(tilted),'blue');
 const s=new Technique();
@@ -29,4 +33,6 @@ for(const [,path]of html.matchAll(/(?:src|href)="([^"]+\.(?:css|js|mp4))(?:\?[^"
 assert.ok(html.includes('downloadSilent')&&html.includes('downloadMusic')&&html.includes('chargeMeter'));
 assert.ok(!app.includes('audioSource.connect(audioContext.destination)'));
 assert.ok(!app.includes('if(musicOn)playMusic()'));
+assert.ok(app.includes("ctx.filter='grayscale("));
+assert.ok(html.includes('voice-blue')&&html.includes('voice-red')&&html.includes('voice-purple'));
 console.log('PASS: 3D hand classification, fist fusion/charging/release, jitter, timeline, audio routing and deployed asset checks.');
