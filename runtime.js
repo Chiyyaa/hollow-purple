@@ -1,49 +1,167 @@
 (()=>{
-const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,(a.z||0)-(b.z||0));
 function extended(p,tip,pip,mcp){
- const a={x:p[mcp].x-p[pip].x,y:p[mcp].y-p[pip].y};
- const b={x:p[tip].x-p[pip].x,y:p[tip].y-p[pip].y};
- const cos=(a.x*b.x+a.y*b.y)/(Math.hypot(a.x,a.y)*Math.hypot(b.x,b.y)||1);
- return cos<-.65 && distance(p[tip],p[0])>distance(p[pip],p[0])*1.08;
+ const a={x:p[mcp].x-p[pip].x,y:p[mcp].y-p[pip].y,z:(p[mcp].z||0)-(p[pip].z||0)};
+ const b={x:p[tip].x-p[pip].x,y:p[tip].y-p[pip].y,z:(p[tip].z||0)-(p[pip].z||0)};
+ const cos=(a.x*b.x+a.y*b.y+a.z*b.z)/(Math.hypot(a.x,a.y,a.z)*Math.hypot(b.x,b.y,b.z)||1);
+ return cos<-.45 && distance(p[tip],p[0])>distance(p[pip],p[0])*1.02;
 }
-function classify(p){
- const index=extended(p,8,6,5),middle=extended(p,12,10,9),ring=extended(p,16,14,13),little=extended(p,20,18,17);
- const palm=Math.max(distance(p[5],p[17]),distance(p[0],p[9])*.65,.035);
- if(index&&middle&&ring&&little)return 'open';
- if(index&&middle&&!ring&&!little)return distance(p[8],p[12])/palm<.39?'merge':'dual';
- if(index&&!middle&&!ring&&!little)return 'blue';
- if(!index&&middle&&!ring&&!little)return 'red';
- if(!index&&!middle&&!ring&&!little)return 'fist';
- return 'other';
+function analyse(p){
+ const flags=[[8,6,5],[12,10,9],[16,14,13],[20,18,17]].map(v=>extended(p,...v));
+ const [index,middle]=flags,palm=Math.max(distance(p[5],p[17]),distance(p[0],p[9])*.65,.035);
+ const gap=distance(p[8],p[12])/palm,closure=flags.filter(Boolean).length;
+ let kind='other';
+ if(closure>=3)kind='open';
+ else if(index&&middle)kind=gap<.48?'merge':'dual';
+ else if(index)kind='blue';
+ else if(middle)kind='red';
+ else if(closure===0)kind='fist';
+ return {kind,gap,closure,flags};
 }
+function classify(p){return analyse(p).kind;}
 class Technique{
  constructor(){this.reset();}
- reset(){this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.shotAt=0;}
- update(gesture,now){
+ reset(){this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
+ update(input,now){
+  const gesture=typeof input==='string'?input:input.kind;
   if(gesture!==this.candidate){this.candidate=gesture;this.since=now;}
   const held=now-this.since;
-  if(this.state==='shot'){if(now-this.shotAt>1800)this.reset();return this.state;}
-  if(gesture==='fist'&&held>400){this.reset();return this.state;}
-  if(this.state==='purple'){if(gesture==='open'&&held>140){this.state='shot';this.shotAt=now;}return this.state;}
-  if(gesture==='blue'&&held>100){this.blue=true;this.state='blue';this.mergeAt=0;}
-  if((gesture==='dual'||gesture==='merge')&&held>100){this.blue=true;this.red=true;this.state='dual';}
-  if(gesture==='red'&&held>100){this.red=true;this.state='red';this.mergeAt=0;}
-  if(gesture==='merge'&&this.blue&&this.red){
+  if(this.state==='shot'){if(now-this.shotAt>2400)this.reset();return this.state;}
+  if(this.state==='fusing'){
+   this.progress=Math.min(1,(now-this.fusionAt)/1000);
+   if(this.progress>=1){this.state='purple';this.readyAt=now;}
+   return this.state;
+  }
+  if(this.state==='purple'||this.state==='charging'){
+   if(gesture==='fist'&&held>90){if(this.state!=='charging')this.chargeAt=now;this.state='charging';}
+   if(gesture==='open'&&held>100&&now-this.readyAt>180){this.state='shot';this.shotAt=now;}
+   return this.state;
+  }
+  if(gesture==='blue'&&held>70){this.blue=true;this.state='blue';}
+  if(gesture==='red'&&held>70){this.red=true;this.state='red';}
+  if((gesture==='dual'||gesture==='merge')&&held>70){this.blue=true;this.red=true;this.state='dual';}
+  // Closing a hand after summoning both colors compresses them, rather than resetting.
+  if((gesture==='merge'||gesture==='fist')&&this.blue&&this.red){
    if(!this.mergeAt)this.mergeAt=now;
-   if(now-this.mergeAt>550)this.state='purple';
+   if(now-this.mergeAt>180){this.state='fusing';this.fusionAt=now;this.progress=0;}
   }else this.mergeAt=0;
   return this.state;
  }
 }
 
+class TechniqueVFX{
+ constructor(){this.phase='idle';this.particles=[];this.last=0;this.center={x:0,y:0};this.radius=20;this.shot=null;this.fusion=null;this.sprites={};}
+ clear(){this.particles=[];this.phase='idle';this.shot=null;this.fusion=null;}
+ sprite(color){
+  if(this.sprites[color])return this.sprites[color];
+  const c=document.createElement('canvas');c.width=c.height=192;const g=c.getContext('2d'),gr=g.createRadialGradient(96,96,0,96,96,94);
+  gr.addColorStop(0,'#fff');gr.addColorStop(.07,'#fff');gr.addColorStop(.17,color);gr.addColorStop(.37,color+'88');gr.addColorStop(1,color+'00');g.fillStyle=gr;g.fillRect(0,0,192,192);return this.sprites[color]=c;
+ }
+ glow(ctx,x,y,r,color,alpha=1){ctx.save();ctx.globalAlpha=Math.max(0,alpha);ctx.globalCompositeOperation='lighter';ctx.drawImage(this.sprite(color),x-r*4,y-r*4,r*8,r*8);ctx.restore();}
+ enter(state,now,a,b,r,W,H){
+  if(state===this.phase)return;this.phase=state;
+  if(state==='fusing'){this.fusion={at:now,a:this.a||a,b:this.b||b};}
+  if(state==='shot'){
+   const start={...this.center};this.shot={at:now,start,end:{x:W*.5+(start.x-W*.5)*.18,y:H*.25},r:this.radius||r};
+   this.burst(start.x,start.y,60,'#bd68ff',300,now);
+  }
+ }
+ burst(x,y,count,color,speed,now){for(let i=0;i<count;i++){const a=i*2.39996;const v=speed*(.25+(i%9)/12);this.particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,color,born:now,life:600+(i%7)*140,size:1+(i%3)});}if(this.particles.length>220)this.particles.splice(0,this.particles.length-220);}
+ ring(ctx,x,y,r,c,alpha,squash=1,rotate=0){
+  ctx.save();ctx.translate(x,y);ctx.rotate(rotate);ctx.scale(1,squash);ctx.strokeStyle=c;ctx.globalAlpha=Math.max(0,alpha);ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(0,0,Math.max(.1,r),0,Math.PI*2);ctx.stroke();ctx.lineWidth=.5;ctx.beginPath();ctx.arc(0,0,Math.max(.1,r*1.04),0,Math.PI*2);ctx.stroke();ctx.restore();
+ }
+ arc(ctx,a,b,c,t,alpha=1){
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle=c;ctx.globalAlpha=alpha;ctx.lineWidth=1.7;ctx.beginPath();
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+  for(let k=0;k<=16;k++){const u=k/16,n=Math.sin(u*Math.PI)*Math.sin(k*2.7+t*13)*10;const x=a.x+dx*u-dy/len*n,y=a.y+dy*u+dx/len*n;k?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();ctx.restore();
+ }
+ orb(ctx,x,y,r,color,t,quiet=false){
+  this.glow(ctx,x,y,r,color);
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle=color;ctx.lineWidth=1.4;
+  for(let j=0;j<3;j++){ctx.beginPath();for(let k=0;k<=56;k++){const a=k/56*Math.PI*2,rr=r*(1+.12*Math.sin(a*7+t*5+j)+.06*Math.cos(a*11-t*4));let px=x+Math.cos(a)*rr,py=y+Math.sin(a)*rr;k?ctx.lineTo(px,py):ctx.moveTo(px,py);}ctx.stroke();}
+  for(let j=0;j<3;j++)this.ring(ctx,x,y,r*(1.6+j*.4),color,.6,.3+j*.09,t*(j%2?-.7:.6)+j);
+  const count=quiet?8:22;ctx.fillStyle=color;
+  for(let k=0;k<count;k++){const a=k*2.399+t*(k%2?1.2:-1),rr=r*(1.3+((k*.13+t*.23)%1)*2);ctx.globalAlpha=.7*(1-(rr/r-1.3)/2);ctx.fillRect(x+Math.cos(a)*rr,y+Math.sin(a)*rr,1.8,1.8);}ctx.restore();
+ }
+ corona(ctx,x,y,r,t,charge,quiet){
+  this.orb(ctx,x,y,r,'#b867ff',t,quiet);ctx.save();ctx.globalCompositeOperation='lighter';
+  const count=quiet?5:12;
+  for(let k=0;k<count;k++){const a=k/count*Math.PI*2+t*.22,rr=r*(2.5+Math.sin(t*4+k)*.8+charge);this.arc(ctx,{x:x+Math.cos(a)*r*.8,y:y+Math.sin(a)*r*.8},{x:x+Math.cos(a)*rr,y:y+Math.sin(a)*rr},k%2?'#b17dff':'#f2b5ff',t+k,.25+charge*.3);}
+  ctx.restore();
+ }
+ draw(ctx,state,now,a,b,r,W,H,quiet=false,chargeAt=0){
+  const dt=Math.min(.05,Math.max(0,(now-this.last)/1000||.016));this.last=now;
+  this.enter(state,now,a,b,r,W,H);const t=now/1000,mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2-12};
+  if(state==='blue')this.orb(ctx,a.x,a.y-8,r,'#328aff',t,quiet);
+  if(state==='red')this.orb(ctx,b.x,b.y-8,r,'#ff284c',t,quiet);
+  if(state==='dual'){
+   this.orb(ctx,a.x,a.y-8,r,'#328aff',t,quiet);this.orb(ctx,b.x,b.y-8,r,'#ff284c',t,quiet);
+   const tension=Math.max(0,1-Math.hypot(a.x-b.x,a.y-b.y)/(r*9));
+   if(tension>.1){this.arc(ctx,a,b,'#c98cff',t,tension*.9);this.glow(ctx,mid.x,mid.y,r*tension*.55,'#b35bff',tension);}
+  }
+  if(state==='fusing'){
+   const f=this.fusion,u=Math.min(1,(now-f.at)/1000),ease=u*u*(3-2*u),spin=u*u*Math.PI*4;
+   const initialGap=Math.max(r*2.5,Math.hypot(f.a.x-f.b.x,f.a.y-f.b.y)*.5);
+   const gap=initialGap*(1-ease),x=mid.x,y=mid.y;
+   const pa={x:x+Math.cos(spin+Math.PI)*gap,y:y+Math.sin(spin+Math.PI)*gap*.6};
+   const pb={x:x+Math.cos(spin)*gap,y:y+Math.sin(spin)*gap*.6};
+   for(let k=6;k>0;k--){const lag=spin-k*.1,fade=(1-k/7)*(1-u)*.25;this.glow(ctx,x-Math.cos(lag)*gap,y-Math.sin(lag)*gap*.6,r*.45,'#328aff',fade);this.glow(ctx,x+Math.cos(lag)*gap,y+Math.sin(lag)*gap*.6,r*.45,'#ff284c',fade);}
+   this.orb(ctx,pa.x,pa.y,r*(1-u*.7),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-u*.7),'#ff284c',-t,quiet);this.arc(ctx,pa,pb,'#f2bdff',t,.8);
+   this.glow(ctx,x,y,r*(.25+ease*1.1),'#b45bff',ease);
+   this.ring(ctx,x,y,r*(5-3.6*ease),'#dca9ff',Math.sin(u*Math.PI)*.7,.65,t*.8);
+   this.center=mid;this.radius=r*1.4;
+  }
+  if(state==='purple'||state==='charging'){
+   const charge=state==='charging'?Math.min(1,(now-chargeAt)/950):0;
+   const size=r*(1.45-charge*.45)*(1+Math.sin(t*(5+charge*9))*.045);
+   // Hover above the closed fingertips; keep the compressed core visible.
+   const x=mid.x,y=mid.y-(state==='charging'?r*1.5:0);this.center={x,y};this.radius=size;
+   const g=ctx.createRadialGradient(x,y,1,x,y,H*.65);g.addColorStop(0,'#9b42ff25');g.addColorStop(1,'#9b42ff00');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+   this.corona(ctx,x,y,size,t,charge,quiet);
+   for(let k=0;k<(quiet?12:36);k++){const u=(t*.65+k/36)%1,angle=k*2.399-t*.5,rr=r*(2+(1-u)*8);this.glow(ctx,x+Math.cos(angle)*rr,y+Math.sin(angle)*rr,.5+u*.8,'#dca4ff',u*.7);}
+   this.ring(ctx,x,y,r*(2.5+charge*1.2),'#c48dff',.5,.35,t);
+   if(charge>.1)this.ring(ctx,x,y,r*(4.3-charge*1.6),'#f4d6ff',charge*.6,.55,-t*.8);
+  }
+  if(state==='shot'&&this.shot)this.projectile(ctx,now,W,H,quiet);
+  ctx.save();ctx.globalCompositeOperation='lighter';
+  this.particles=this.particles.filter(p=>now-p.born<p.life);
+  for(const p of this.particles){const u=(now-p.born)/p.life,ox=p.x,oy=p.y;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=Math.exp(-dt*1.3);p.vy*=Math.exp(-dt*1.3);ctx.strokeStyle=p.color;ctx.globalAlpha=(1-u)*.8;ctx.lineWidth=p.size;ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(p.x,p.y);ctx.stroke();}
+  ctx.restore();this.a={...a};this.b={...b};
+ }
+ projectile(ctx,now,W,H,quiet){
+  const s=this.shot,age=(now-s.at)/1000,t=now/1000,launch=s.start,end=s.end;
+  const u=Math.min(1,Math.max(0,(age-.1)/.72)),ease=u*u;
+  const p={x:launch.x+(end.x-launch.x)*ease,y:launch.y+(end.y-launch.y)*ease},radius=s.r*(1.7-ease*1.3);
+  ctx.save();ctx.globalCompositeOperation='lighter';
+  if(age<1.2){
+   const shock=Math.min(1,age/1.1);this.ring(ctx,launch.x,launch.y,12+shock*W*.85,'#c491ff',(1-shock)*.8,.55);
+   this.ring(ctx,launch.x,launch.y,4+shock*W*.55,'#efc8ff',(1-shock)*.5,.65,.4);
+  }
+  if(u<1){
+   for(let k=16;k>0;k--){const tail=Math.max(0,u-k*.018),v=tail*tail,x=launch.x+(end.x-launch.x)*v,y=launch.y+(end.y-launch.y)*v;this.glow(ctx,x,y,radius*(1-k/22),'#8d32ff',(1-k/17)*.28);}
+   for(let side=-1;side<=1;side+=2){ctx.beginPath();for(let k=0;k<=28;k++){const v=k/28,xx=launch.x+(p.x-launch.x)*v+Math.sin(v*20-age*22)*radius*.65*side,yy=launch.y+(p.y-launch.y)*v;k?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy);}ctx.strokeStyle=side<0?'#8588ff':'#ff8bff';ctx.globalAlpha=.65;ctx.lineWidth=2;ctx.stroke();}
+   ctx.globalAlpha=1;this.corona(ctx,p.x,p.y,radius,t,1,quiet);
+  }
+  if(age>.78){
+   const blast=(age-.78)/1.5,fade=Math.max(0,1-blast),size=s.r*(1+Math.sin(Math.min(1,blast*2)*Math.PI*.5)*6);
+   if(!s.exploded){s.exploded=true;this.burst(end.x,end.y,quiet?25:90,'#c18aff',370,now);}
+   this.glow(ctx,end.x,end.y,size,'#a646ff',fade*.75);
+   for(let k=0;k<3;k++){const wave=Math.max(0,blast-k*.12);this.ring(ctx,end.x,end.y,8+wave*W*.9,k%2?'#8c7dff':'#dfadff',Math.max(0,fade-k*.15)*.7,.68+k*.12);}
+   if(!quiet&&blast<.2){ctx.fillStyle='rgba(201,158,255,'+(.2-blast)*.6+')';ctx.fillRect(0,0,W,H);}
+  }
+  ctx.restore();
+ }
+}
+
 const $=id=>document.getElementById(id),canvas=$('fx'),ctx=canvas.getContext('2d',{alpha:false}),video=$('camera'),music=$('music');
-const machine=new Technique();
+const machine=new Technique(),vfx=new TechniqueVFX();
+let drawPoints=null,frameAt=0,pendingVideo=null,mixJob=null;
 let W=innerWidth,H=innerHeight,dpr=1,stream=null,tracker=null,active=false,demo=false,front=false,busy=false,lastVideo=-1,lastDetect=0,seen=0,points=null,phase='idle',t0=0,quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let audioURL=null,musicOn=true,audioContext=null,audioDest=null,audioSource=null,recorder=null,chunks=[],capture=null;
+let audioURL=null,musicOn=false,audioContext=null,audioDest=null,audioSource=null,recorder=null,chunks=[],capture=null;
 music.volume=.65;
 let requestId=0,toastTimer=0;
 const colors={blue:[38,117,255],red:[255,35,68],purple:[174,63,255]};
-const labels={idle:['待機','伸出食指，喚醒蒼'],blue:['術式順転「蒼」','保持食指，再伸出中指'],red:['術式反転「赫」','同時伸出食指，喚醒蒼'],dual:['蒼 ＋ 赫','兩指慢慢靠攏，維持半秒'],purple:['虚式「茈」','張開手掌，釋放虚式'],shot:['虚式、解放','握拳，重新凝聚咒力']};
+const labels={fusing:['蒼赫融合','牽引・交織・壓縮'],charging:['茈・臨界蓄力','保持收攏，張掌放出'],idle:['待機','伸出食指，喚醒蒼'],blue:['術式順転「蒼」','保持食指，再伸出中指'],red:['術式反転「赫」','同時伸出食指，喚醒蒼'],dual:['蒼 ＋ 赫','兩指靠攏或收攏手指，開始融合'],purple:['虚式「茈」','收攏手指蓄力，再張掌放出'],shot:['虚式、解放','咒力放出・餘波消散後重新起式']};
 function toast(text){$('toast').textContent=text;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',6500);}
 function resize(){W=$('stage').clientWidth;H=$('stage').clientHeight;dpr=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);}
 addEventListener('resize',resize);resize();
@@ -59,32 +177,32 @@ async function loadTracker(){
  try{tracker=await HandLandmarker.createFromOptions(files,{...options,baseOptions:{...baseOptions,delegate:'GPU'}});}
  catch{tracker=await HandLandmarker.createFromOptions(files,{...options,baseOptions:{...baseOptions,delegate:'CPU'}});}
 }
-function showLive(){ $('intro').hidden=true;$('liveInfo').hidden=false;['flip','record','stop'].forEach(x=>$(x).hidden=false);$('mode').textContent=demo?'TECHNIQUE PREVIEW':'LIVE · ON DEVICE';}
+function showLive(){ $('intro').hidden=true;$('liveInfo').hidden=false;['flip','record','restart','stop'].forEach(x=>$(x).hidden=false);$('mode').textContent=demo?'TECHNIQUE PREVIEW':'LIVE · ON DEVICE';}
 async function openCamera(){
  if(!isSecureContext){toast('鏡頭需要 HTTPS 網址或 localhost，請使用網站連結開啟。');return;}
  if(!navigator.mediaDevices?.getUserMedia){toast('此瀏覽器不支援鏡頭，請使用手機 Chrome 或 Safari。');return;}
- if(busy)return;busy=true;const id=++requestId;if(musicOn)playMusic();$('start').disabled=true;$('start').textContent='鏡頭與模型準備中…';
+ if(busy)return;busy=true;const id=++requestId;$('start').disabled=true;$('start').textContent='鏡頭與模型準備中…';
  try{
   stopStream();demo=false;
   const cameraStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:front?'user':'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}}});
   if(id!==requestId){cameraStream.getTracks().forEach(t=>t.stop());return;}
   stream=cameraStream;video.srcObject=stream;await video.play();await loadTracker();
   if(id!==requestId){stopStream();return;}
-  active=true;points=null;seen=0;lastVideo=-1;machine.reset();setPhase('idle');showLive();setStatus('尋找手掌…');if(musicOn)playMusic();
+  active=true;points=null;drawPoints=null;seen=0;lastVideo=-1;machine.reset();setPhase('idle');showLive();setStatus('尋找手掌…');
  }catch(e){stopStream();active=false;setStatus('鏡頭尚未啟動');toast(e.name==='NotAllowedError'?'鏡頭權限尚未開啟。請在網址列允許相機，再試一次。':e.name==='NotFoundError'?'找不到鏡頭，可以先體驗特效。':e.name==='NotReadableError'?'鏡頭正被其他程式使用，關閉後再試。':'啟動失敗：請確認網路可載入手勢模型，再按開啟鏡頭。');$('intro').hidden=false;$('liveInfo').hidden=true;}
  finally{busy=false;$('start').disabled=false;$('start').innerHTML='開啟鏡頭 <span>啟動術式</span>';}
 }
 function stopStream(){stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;}
-function reset(){requestId++;if(recorder?.state==='recording')recorder.stop();stopStream();active=false;demo=false;points=null;machine.reset();setPhase('idle');$('intro').hidden=false;$('liveInfo').hidden=true;['flip','record','stop'].forEach(x=>$(x).hidden=true);setStatus('等待啟動');music.pause();}
-function startDemo(){reset();demo=true;t0=performance.now();showLive();$('flip').hidden=true;setStatus('手勢效果示範',true);if(musicOn)playMusic();}
+function reset(){requestId++;if(recorder?.state==='recording')recorder.stop();stopStream();active=false;demo=false;points=null;machine.reset();vfx.clear();drawPoints=null;setPhase('idle');$('mode').textContent='INTERACTIVE CAMERA';$('intro').hidden=false;$('liveInfo').hidden=true;['flip','record','restart','stop'].forEach(x=>$(x).hidden=true);setStatus('等待啟動');music.pause();}
+function startDemo(){reset();demo=true;t0=performance.now();showLive();$('flip').hidden=true;setStatus('手勢效果示範',true);}
 function mapped(p){const scale=Math.max(W/video.videoWidth,H/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;return {x:(front?1-p.x:p.x)*vw+(W-vw)/2,y:p.y*vh+(H-vh)/2};}
 function smooth(p){return p.map((v,i)=>points?{x:points[i].x+(v.x-points[i].x)*.62,y:points[i].y+(v.y-points[i].y)*.62}:v);}
 function detection(now){
  if(!active||video.readyState<2||video.currentTime===lastVideo||now-lastDetect<55)return;
  lastVideo=video.currentTime;lastDetect=now;
  try{const result=tracker.detectForVideo(video,now);
-  if(result.landmarks.length){const hand=result.landmarks[0];points=smooth(hand.map(mapped));seen=now;const state=machine.update(classify(hand),now);setPhase(state);setStatus('手勢追蹤中',true);$('hint').textContent=labels[state][1];}
-  else if(now-seen>450){points=null;machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>1800){machine.reset();setPhase('idle');}}
+  if(result.landmarks.length){const hand=result.landmarks[0];points=hand.map(mapped);seen=now;const state=machine.update(analyse(hand),now);setPhase(state);setStatus('手勢追蹤中',true);$('hint').textContent=labels[state][1];}
+  else if(now-seen>450){points=null;machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
  }catch{active=false;stopStream();toast('手勢辨識暫停，請重新啟動鏡頭。');reset();}
 }
 function rgba(c,a){return 'rgba('+c.join(',')+','+Math.max(0,Math.min(1,a))+')';}
@@ -105,43 +223,94 @@ function purple(x,y,r,time,charge=1){
  for(let k=0;k<count;k++){const a=k/count*Math.PI*2+time*.18;let length=r*(3+Math.sin(time*2+k*9)*2);ctx.beginPath();ctx.moveTo(x+Math.cos(a)*r*.6,y+Math.sin(a)*r*.6);ctx.lineTo(x+Math.cos(a)*length,y+Math.sin(a)*length);ctx.strokeStyle=rgba(colors.purple,.1+Math.sin(time*4+k)*.07);ctx.lineWidth=k%3?1:3;ctx.shadowBlur=14;ctx.shadowColor='#a460ff';ctx.stroke();}ctx.restore();
 }
 function background(now){ctx.fillStyle='#090811';ctx.fillRect(0,0,W,H);const g=ctx.createRadialGradient(W*.7,H*.45,10,W*.7,H*.45,W*.65);g.addColorStop(0,'#28193e');g.addColorStop(1,'#090811');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);ctx.fillStyle='#bca6db';for(let i=0;i<48;i++){let x=(Math.sin(i*73.7)*.5+.5)*W,y=((i*.139+now*.000008)%1)*H;ctx.globalAlpha=.12+Math.sin(i+now*.0003)*.08;ctx.fillRect(x,y,1,1);}ctx.globalAlpha=1;}
+
 function render(now){
- requestAnimationFrame(render);detection(now);ctx.setTransform(dpr,0,0,dpr,0,0);const t=now/1000;
- if(active&&video.readyState>=2){ctx.save();const s=Math.max(W/video.videoWidth,H/video.videoHeight),w=video.videoWidth*s,h=video.videoHeight*s;if(front){ctx.translate(W,0);ctx.scale(-1,1);}ctx.drawImage(video,(W-w)/2,(H-h)/2,w,h);ctx.restore();ctx.fillStyle='rgba(11,4,25,.12)';ctx.fillRect(0,0,W,H);}else background(now);
- if(!active&&!demo){const x=W*(W<650?.76:.7),y=H*.4,r=W<650?23:42;orb(x-Math.sin(t*.6)*r*.85,y-44,r*.7,colors.blue,t);orb(x+Math.sin(t*.6)*r*.85,y+44,r*.7,colors.red,-t);purple(x,y,r*.66,t,.5);return;}
- let a,b,r=Math.min(W,H)*.034;
- if(demo){const cycle=((now-t0)%13000)/1000;a={x:W*.46,y:H*.49};b={x:W*.59,y:H*.49};if(cycle<2)setPhase('blue');else if(cycle<4.8)setPhase('dual');else if(cycle<8)setPhase('purple');else if(cycle<10){setPhase('shot');machine.shotAt=t0+Math.floor((now-t0)/13000)*13000+8000;}else setPhase('idle');if(cycle>4&&cycle<4.8){let m=(cycle-4)/.8;a.x+=W*.045*m;b.x-=W*.045*m;}}
- else if(points){a=points[8];b=points[12];r=Math.max(13,Math.min(34,Math.hypot(points[0].x-points[9].x,points[0].y-points[9].y)*.17));}
- else return;
- if(phase==='blue'||phase==='dual')orb(a.x,a.y-8,r,colors.blue,t);
- if(phase==='red'||phase==='dual')orb(b.x,b.y-8,r,colors.red,t);
- const x=(a.x+b.x)/2,y=(a.y+b.y)/2-10;
- if(phase==='purple'){const glow=ctx.createRadialGradient(x,y,0,x,y,H*.7);glow.addColorStop(0,'#9b50ff35');glow.addColorStop(1,'#9b50ff00');ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);purple(x,y,r*1.45,t);}
- if(phase==='shot'){const u=Math.min(1,(now-machine.shotAt)/1600);const sx=x+(W*.6-x)*u,sy=y-H*.7*u;ctx.save();ctx.globalCompositeOperation='lighter';ctx.strokeStyle='rgba(174,82,255,'+(1-u)*.7+')';ctx.shadowColor='#ad63ff';ctx.shadowBlur=35;ctx.lineWidth=r*(1-u)*1.5;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(sx,sy);ctx.stroke();ctx.restore();purple(sx,sy,r*(2.7-u*2),t);ctx.fillStyle='rgba(169,87,255,'+Math.max(0,(1-u)*(quiet?.12:.36))+')';ctx.fillRect(0,0,W,H);}
+ requestAnimationFrame(render);detection(now);
+ const dt=Math.min(.06,(now-frameAt)/1000||.016);frameAt=now;
+ ctx.setTransform(dpr,0,0,dpr,0,0);const t=now/1000;
+ if(active&&video.readyState>=2){ctx.save();const s=Math.max(W/video.videoWidth,H/video.videoHeight),w=video.videoWidth*s,h=video.videoHeight*s;if(front){ctx.translate(W,0);ctx.scale(-1,1);}ctx.drawImage(video,(W-w)/2,(H-h)/2,w,h);ctx.restore();ctx.fillStyle='rgba(11,4,25,.10)';ctx.fillRect(0,0,W,H);}else background(now);
+ if(!active&&!demo){const x=W*(W<650?.76:.7),y=H*.4,r=W<650?23:42;orb(x-25,y-32,r*.7,colors.blue,t);orb(x+25,y+32,r*.7,colors.red,-t);return;}
+ let a,b,r=Math.min(W,H)*.04;
+ if(demo){
+  const cycle=(now-t0)%16500,base=now-cycle;
+  a={x:W*.39,y:H*.51};b={x:W*.61,y:H*.51};
+  if(cycle<2000)setPhase('blue');
+  else if(cycle<4300)setPhase('dual');
+  else if(cycle<5300)setPhase('fusing');
+  else if(cycle<7000)setPhase('purple');
+  else if(cycle<10000){setPhase('charging');machine.chargeAt=base+7000;a.x=W*.48;b.x=W*.52;a.y=b.y=H*.56;}
+  else if(cycle<12400){setPhase('shot');}
+  else setPhase('idle');
+  if(cycle>=12400)vfx.clear();
+ }else{
+  if(['fusing','shot'].includes(machine.state))setPhase(machine.update(machine.candidate,now));
+  if(points){
+   const k=1-Math.exp(-dt*19);
+   drawPoints=points.map((p,i)=>drawPoints?{x:drawPoints[i].x+(p.x-drawPoints[i].x)*k,y:drawPoints[i].y+(p.y-drawPoints[i].y)*k}:p);
+   a=drawPoints[8];b=drawPoints[12];r=Math.max(13,Math.min(32,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.18));
+  }else if(['fusing','purple','charging','shot'].includes(phase)){a=vfx.a||{x:W*.47,y:H*.52};b=vfx.b||{x:W*.53,y:H*.52};r=vfx.radius/1.4||20;}
+  else return;
+ }
+ vfx.draw(ctx,phase,now,a,b,r,W,H,quiet,machine.chargeAt);
+ const progress=phase==='fusing'?Math.min(1,(now-vfx.fusion.at)/1000):phase==='charging'?Math.min(1,(now-machine.chargeAt)/950):0;
+ $('chargeFill').style.width=Math.round(progress*100)+'%';
+ $('chargeMeter').hidden=!['fusing','charging'].includes(phase);
 }
 requestAnimationFrame(render);
-async function playMusic(){if(!music.src){toast('請先在設定中選擇 yuki 影片，使用它的原音軌。');$('options').showModal();musicOn=false;updateSound();return;}try{await audioContext?.resume();await music.play();}catch{musicOn=false;updateSound();toast('音樂尚未播放，請再點一下音樂按鈕。');}}
-function updateSound(){$('sound').textContent='音樂 '+(musicOn?'開':'關');$('sound').setAttribute('aria-pressed',String(musicOn));}
-$('sound').onclick=()=>{musicOn=!musicOn;updateSound();if(musicOn)playMusic();else music.pause();};
-$('musicFile').onchange=async event=>{const file=event.target.files[0];if(!file)return;music.pause();if(audioURL)URL.revokeObjectURL(audioURL);audioURL=URL.createObjectURL(file);music.src=audioURL;music.volume=Number($('volume').value);$('audioName').textContent='目前音軌：'+file.name;musicOn=true;updateSound();await playMusic();};
-music.onerror=()=>{toast('這個檔案的音訊格式無法播放，請選擇 MP4、MP3 或 M4A。');musicOn=false;updateSound();};
+
+
+$('sound').onclick=()=>$('options').showModal();
+$('musicFile').onchange=event=>{const file=event.target.files[0];if(!file)return;music.pause();if(audioURL)URL.revokeObjectURL(audioURL);audioURL=URL.createObjectURL(file);music.src=audioURL;music.volume=Number($('volume').value);$('audioName').textContent='下載時可加入：'+file.name;};
+music.onerror=()=>toast('音軌無法讀取，請選擇 MP4、MP3 或 M4A；仍可下載無音樂影片。');
 $('volume').oninput=e=>music.volume=Number(e.target.value);$('lowFlash').checked=quiet;$('lowFlash').onchange=e=>quiet=e.target.checked;
 $('help').onclick=()=>$('guide').showModal();$('settings').onclick=()=>$('options').showModal();document.querySelectorAll('dialog .close').forEach(el=>el.onclick=()=>el.closest('dialog').close());
 $('guide').querySelector('.close-guide').onclick=()=>$('guide').close();
+$('restart').onclick=()=>{machine.reset();vfx.clear();setPhase('idle');};
 $('start').onclick=openCamera;$('demo').onclick=startDemo;$('stop').onclick=reset;
 $('flip').onclick=async()=>{if(busy)return;front=!front;if(recorder?.state==='recording')recorder.stop();await openCamera();};
+
+function saveBlob(blob){
+ const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='hollow-purple-'+Date.now()+(blob.type.includes('mp4')?'.mp4':'.webm');link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
 async function record(){
  if(recorder?.state==='recording'){recorder.stop();return;}
  if(!window.MediaRecorder||!canvas.captureStream){toast('此瀏覽器不支援錄影，可使用手機內建螢幕錄影。');return;}
  try{
   capture=canvas.captureStream(30);
-  if(musicOn&&music.src){if(!audioContext){audioContext=new AudioContext();audioSource=audioContext.createMediaElementSource(music);audioDest=audioContext.createMediaStreamDestination();audioSource.connect(audioContext.destination);audioSource.connect(audioDest);}await audioContext.resume();for(const track of audioDest.stream.getAudioTracks())capture.addTrack(track.clone());}
-  const type=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/mp4','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
-  recorder=new MediaRecorder(capture,type?{mimeType:type,videoBitsPerSecond:6000000}:{});chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  recorder.onstop=()=>{const blob=new Blob(chunks,{type:recorder.mimeType});const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='hollow-purple-'+Date.now()+(blob.type.includes('mp4')?'.mp4':'.webm');link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);capture.getTracks().forEach(t=>t.stop());$('record').classList.remove('recording');$('record').textContent='錄影';toast('錄影完成，已產生下載檔案。');};recorder.onerror=()=>toast('錄影失敗，請使用手機內建螢幕錄影。');recorder.start(1000);$('record').textContent='停止錄影';$('record').classList.add('recording');toast('開始錄影：完成後點「停止錄影」。');
+  const type=['video/webm;codecs=vp8','video/mp4','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
+  const local=new MediaRecorder(capture,type?{mimeType:type,videoBitsPerSecond:6000000}:{});recorder=local;const data=[];
+  local.ondataavailable=e=>{if(e.data.size)data.push(e.data);};
+  local.onstop=()=>{pendingVideo=new Blob(data,{type:local.mimeType});capture.getTracks().forEach(t=>t.stop());$('record').classList.remove('recording');$('record').textContent='錄影';$('exportProgress').textContent='錄影完成。現在決定是否加入背景音樂。';$('downloadMusic').disabled=false;$('exportDialog').showModal();};
+  local.onerror=()=>toast('錄影失敗，請使用手機內建螢幕錄影。');local.start(1000);$('record').textContent='停止錄影';$('record').classList.add('recording');toast('開始錄影。停止後可選擇是否加入 yuki 音樂。');
  }catch{capture?.getTracks().forEach(t=>t.stop());toast('無法開始錄影，可改用手機內建螢幕錄影。');}
 }
+async function mixMusic(){
+ if(!pendingVideo||mixJob)return;
+ const original=pendingVideo,job={cancelled:false};mixJob=job;$('downloadMusic').disabled=true;
+ const clip=document.createElement('video'),mixCanvas=document.createElement('canvas');clip.muted=true;clip.playsInline=true;const url=URL.createObjectURL(original);clip.src=url;
+ let exportStream=null,encoder=null,raf=0;
+ try{
+  if(!audioContext){audioContext=new AudioContext();audioSource=audioContext.createMediaElementSource(music);audioDest=audioContext.createMediaStreamDestination();audioSource.connect(audioDest);}
+  await audioContext.resume();
+  await new Promise((resolve,reject)=>{clip.onloadedmetadata=resolve;clip.onerror=reject;clip.load();});
+  if(job.cancelled)return;
+  mixCanvas.width=clip.videoWidth;mixCanvas.height=clip.videoHeight;const g=mixCanvas.getContext('2d',{alpha:false});
+  exportStream=mixCanvas.captureStream(30);for(const track of audioDest.stream.getAudioTracks())exportStream.addTrack(track.clone());
+  const type=['video/webm;codecs=vp8,opus','video/mp4','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));
+  encoder=new MediaRecorder(exportStream,type?{mimeType:type,videoBitsPerSecond:6000000}:{});const data=[];
+  const complete=new Promise((resolve,reject)=>{encoder.ondataavailable=e=>{if(e.data.size)data.push(e.data);};encoder.onstop=()=>resolve(new Blob(data,{type:encoder.mimeType}));encoder.onerror=reject;});
+  const draw=()=>{if(job.cancelled){if(encoder.state==='recording')encoder.stop();return;}g.drawImage(clip,0,0);const duration=Number.isFinite(clip.duration)?clip.duration:0;$('exportProgress').textContent='正在加入配樂 '+(duration?Math.min(99,Math.round(clip.currentTime/duration*100))+'%':'…')+'（需與影片約等長時間）';raf=requestAnimationFrame(draw);};
+  clip.onended=()=>{cancelAnimationFrame(raf);if(encoder.state==='recording')encoder.stop();};
+  music.currentTime=0;music.volume=Number($('volume').value);await music.play();encoder.start(500);await clip.play();draw();const mixed=await complete;
+  if(!job.cancelled){saveBlob(mixed);$('exportDialog').close();pendingVideo=null;toast('已下載加入 yuki 音樂的影片。');}
+ }catch{if(!job.cancelled){$('exportProgress').textContent='此瀏覽器無法合成音樂，請下載無音樂影片，或更換音訊再試。';toast('配樂合成失敗，原錄影仍保留。');}}
+ finally{cancelAnimationFrame(raf);clip.pause();music.pause();if(encoder?.state==='recording')encoder.stop();exportStream?.getTracks().forEach(t=>t.stop());URL.revokeObjectURL(url);mixJob=null;$('downloadMusic').disabled=false;}
+}
 $('record').onclick=record;
+$('downloadSilent').onclick=()=>{if(mixJob)mixJob.cancelled=true;if(pendingVideo)saveBlob(pendingVideo);pendingVideo=null;$('exportDialog').close();};
+$('downloadMusic').onclick=mixMusic;
+$('exportDialog').addEventListener('cancel',e=>{if(mixJob)e.preventDefault();});
+
 document.addEventListener('visibilitychange',()=>{if(document.hidden){music.pause();if(active||busy)reset();if(demo)reset();}});
 addEventListener('pagehide',()=>{stopStream();music.pause();});
 

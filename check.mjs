@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {classify,Technique} from './gesture.js';
+function hand(open,separation=.22){
+ const p=Array.from({length:21},()=>({x:.5,y:.7,z:0}));p[0]={x:.5,y:.92,z:0};
+ [5,9,13,17].forEach((m,i)=>{const x=.32+i*.12;p[m]={x,y:.65,z:0};p[m+1]={x,y:.49,z:0};p[m+2]={x,y:.4,z:0};p[m+3]=open.includes(i)?{x,y:.27,z:0}:{x:x+.025,y:.64,z:0};});
+ if(open.includes(0)&&open.includes(1)){p[8].x=.4;p[12].x=.4+separation;}return p;
+}
+assert.equal(classify(hand([0])),'blue');assert.equal(classify(hand([1])),'red');
+assert.equal(classify(hand([0,1])),'dual');assert.equal(classify(hand([0,1],.05)),'merge');
+assert.equal(classify(hand([0,1,2,3])),'open');assert.equal(classify(hand([0,1,2])),'open');
+assert.equal(classify(hand([])),'fist');
+// Rotating the hand in 3D must preserve extension classification.
+const tilted=hand([0]).map(p=>({x:p.x,y:p.y*.5,z:p.y*Math.sqrt(.75)}));assert.equal(classify(tilted),'blue');
+const s=new Technique();
+s.update('blue',10);assert.equal(s.update('blue',100),'blue');
+s.update('dual',150);assert.equal(s.update('dual',250),'dual');
+s.update('fist',300);assert.equal(s.update('fist',510),'fusing');
+assert.equal(s.update('fist',1000),'fusing');assert.ok(s.progress>0&&s.progress<1);
+assert.equal(s.update('fist',1600),'purple');assert.equal(s.update('fist',1700),'charging');
+s.update('open',1800);assert.equal(s.update('open',1920),'shot');
+assert.equal(s.update('fist',4000),'shot');assert.equal(s.update('fist',4350),'idle');
+// A brief close jitter must not trigger fusion.
+const j=new Technique();j.update('dual',10);j.update('dual',100);j.update('merge',150);j.update('dual',200);assert.equal(j.state,'dual');
+// Fusion itself advances while holding the same two-finger gesture.
+j.update('merge',250);j.update('merge',500);assert.equal(j.state,'fusing');j.update('merge',1600);assert.equal(j.state,'purple');
+const html=readFileSync('index.html','utf8'),app=readFileSync('app.js','utf8');
+for(const [,path]of html.matchAll(/(?:src|href)="([^"]+\.(?:css|js|mp4))(?:\?[^"]*)?"/g))assert.ok(readFileSync(path).length);
+assert.ok(html.includes('downloadSilent')&&html.includes('downloadMusic')&&html.includes('chargeMeter'));
+assert.ok(!app.includes('audioSource.connect(audioContext.destination)'));
+assert.ok(!app.includes('if(musicOn)playMusic()'));
+console.log('PASS: 3D hand classification, fist fusion/charging/release, jitter, timeline, audio routing and deployed asset checks.');
