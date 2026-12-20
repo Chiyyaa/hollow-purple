@@ -33,7 +33,7 @@ assert.equal(s.update('fist',4000),'shot');assert.equal(s.update('fist',4350),'i
 const j=new Technique();j.update('dual',10);j.update('dual',100);j.update('merge',150);j.update('dual',200);assert.equal(j.state,'dual');
 // Fusion itself advances while holding the same two-finger gesture.
 j.update('merge',250);j.update('merge',500);assert.equal(j.state,'fusing');j.update('merge',1600);assert.equal(j.state,'purple');
-const html=readFileSync('index.html','utf8'),app=readFileSync('app.js','utf8');
+const html=readFileSync('index.html','utf8'),app=readFileSync('app.js','utf8')+readFileSync('recording.js','utf8');
 for(const [,path]of html.matchAll(/(?:src|href)="([^"]+\.(?:css|js|mp4))(?:\?[^"]*)?"/g))assert.ok(readFileSync(path).length);
 assert.ok(html.includes('downloadSilent')&&html.includes('downloadMusic')&&html.includes('chargeMeter'));
 assert.ok(!app.includes('audioSource.connect(audioContext.destination)'));
@@ -57,4 +57,4 @@ assert.equal(separate.update({kind:'dual',gap:1.1},600),'dual');
 console.log('PASS: close fingers with depth mismatch and threshold jitter fuse; separated fingers stay dual.');
 
 
-assert.ok(html.includes('exportMusic')&&html.includes('exportCustom')&&html.includes('yuki.m4a'));assert.ok(app.includes("music.src=custom?audioURL:'yuki.m4a?v=5.4'"));
+assert.ok(html.includes('exportMusic')&&html.includes('exportCustom')&&html.includes('yuki.m4a'));assert.ok(app.includes("music.src=custom?audioURL:'yuki.m4a?v=6.0'"));

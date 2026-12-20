@@ -20,7 +20,7 @@
 
 修改 app.js 或 gesture.js 後，執行 node build.mjs 重新產生 runtime.js。GitHub Pages 從 main 分支根目錄自動發布。
 
-錄影依瀏覽器支援輸出 WebM 或 MP4，包含畫面、特效與開啟的音樂，不包含麥克風。手機追蹤與錄影仍需真機確認。
+V6.0 優先使用後鏡頭，統一下載 MP4。瀏覽器無法直接錄製 MP4 時，按下載會透過 jsDelivr 載入 FFmpeg 轉檔工具，在裝置上轉成 H.264 與 AAC。手機追蹤與錄影仍需真機確認。
 
 此為同人互動實驗，非官方作品。
 
