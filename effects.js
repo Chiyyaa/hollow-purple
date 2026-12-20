@@ -90,13 +90,23 @@ class TechniqueVFX{
  flight(age){return Math.min(1,Math.max(0,age/1.05));}
  projectile(ctx,now,W,H,quiet){
   const s=this.shot,age=(now-s.at)/1000,u=this.flight(age),ease=1-(1-u)**2;
-  const p={x:s.start.x+(s.end.x-s.start.x)*ease,y:s.start.y+(s.end.y-s.start.y)*ease},size=s.r*(1-.75*u);
+  const p={x:s.start.x+(s.end.x-s.start.x)*ease,y:s.start.y+(s.end.y-s.start.y)*ease},size=Math.max(s.r,Math.min(s.W,s.H)*.024)*(1-.77*u);
   ctx.save();ctx.scale(W/s.W,H/s.H);
   if(age<1.05){
-   this.tint(ctx,s.W,s.H,1-u*.45);this.distortScene(ctx,now,p.x,p.y,size,s.W,s.H,(1-u)*.85,quiet);
-   const dx=s.end.x-s.start.x,dy=s.end.y-s.start.y,len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len,tail=Math.min(.18,ease),back=Math.max(0,ease-tail),base={x:s.start.x+dx*back,y:s.start.y+dy*back};
-   ctx.save();ctx.globalCompositeOperation='screen';
-   const g=ctx.createLinearGradient(base.x,base.y,p.x,p.y);g.addColorStop(0,'#9c18ff00');g.addColorStop(.6,'#c24bff88');g.addColorStop(1,'#f9caff');ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(base.x+nx*size*1.5,base.y+ny*size*1.5);ctx.quadraticCurveTo(base.x-dx*.03,base.y-dy*.03,base.x-nx*size*1.5,base.y-ny*size*1.5);ctx.closePath();ctx.fill();ctx.restore();
+   this.tint(ctx,s.W,s.H,1-u*.45);this.distortScene(ctx,now,p.x,p.y,size,s.W,s.H,1-u*.7,quiet,1);
+   const dx=s.end.x-s.start.x,dy=s.end.y-s.start.y,len=Math.hypot(dx,dy)||1;
+   // A soft teardrop along the locked flight axis, fading back to the hand.
+   const trail=Math.min(len*ease,size*8);
+   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(dy,dx));
+   for(let k=14;k>=0;k--){
+    const q=k/14,rad=size*(1-q*.68),cx=-q*trail;
+    const haze=ctx.createRadialGradient(cx,0,0,cx,0,rad*4);
+    haze.addColorStop(0,'#f4caff');haze.addColorStop(.23,'#b135ff');haze.addColorStop(.52,'#7600dc99');haze.addColorStop(1,'#7300ef00');
+    ctx.globalAlpha=(1-q)*.49;ctx.fillStyle=haze;ctx.fillRect(cx-rad*4,-rad*4,rad*8,rad*8);
+   }
+   ctx.globalAlpha=1;ctx.globalCompositeOperation='screen';
+   ctx.scale(1+Math.min(1.1,trail/size*.18),1);
+   this.glow(ctx,-size*.44,0,size*.92,'#ffd6ff',1);ctx.restore();
    const flash=Math.max(0,1-age/.28)*(quiet?.2:1);
    this.glow(ctx,s.start.x,s.start.y,s.r*6,'#e293ff',flash);
    this.ring(ctx,s.start.x,s.start.y,s.W*(.02+.52*(1-flash)),'#f3bcff',flash*.85);
@@ -137,12 +147,37 @@ class TechniqueVFX{
   for(const s of this.aftermath){const age=(now-s.at)/1000;if(age<1.32)continue;
    const u=Math.min(1,(age-1.32)/1.8),power=(1-u)**2;
    const x=s.end.x*W/s.W,y=s.end.y*H/s.H;
-   const waveAge=(age-1.32),burst=Math.max(0,1-waveAge/.56)*(quiet?.2:1);
-   this.glow(ctx,x,y,Math.min(W,H)*(.065+waveAge*.24),'#da83ff',burst);
-   this.ring(ctx,x,y,Math.min(W,H)*(.04+waveAge*1.4),'#f8caff',burst);
-   this.tint(ctx,W,H,power);this.distortScene(ctx,now,x,y,Math.min(W,H)*(.035+u*.18),W,H,power*.95,quiet);
-   ctx.save();ctx.globalCompositeOperation='screen';for(let k=0;k<3;k++){const wave=u-k*.09;if(wave<0)continue;this.ring(ctx,x,y,Math.min(W,H)*(.03+wave*.95),'#d791ff',power*(1-wave)*.3);}
-   this.glow(ctx,x,y,Math.min(W,H)*(.02+u*.1),'#b742ff',power*.3);ctx.restore();
+
+   const elapsed=age-1.32,far=Math.hypot(Math.max(x,W-x),Math.max(y,H-y));
+   const strength=quiet?.24:1;
+   this.tint(ctx,W,H,power*1.3);
+   if(elapsed<1.4){
+    const snap=this.blastFrame??=document.createElement('canvas');
+    if(snap.width!==Math.ceil(W)||snap.height!==Math.ceil(H)){snap.width=Math.ceil(W);snap.height=Math.ceil(H);}
+    snap.getContext('2d').drawImage(ctx.canvas,0,0,W,H);
+    for(const delay of [0,.26,.52]){
+     const t=(elapsed-delay)/.86;if(t<0||t>1)continue;
+     const radius=far*(.025+1.23*(1-(1-t)**1.6)),width=far*.1;
+     const amp=strength*(1-delay*1.25)*(1-t*.66);
+     // Displace a moving annulus of camera pixels through the farthest corner.
+     if(!quiet){
+      ctx.save();ctx.beginPath();ctx.arc(x,y,radius+width,0,Math.PI*2);
+      ctx.moveTo(x+Math.max(0,radius-width),y);ctx.arc(x,y,Math.max(0,radius-width),0,Math.PI*2,true);ctx.clip('evenodd');
+      for(let n=1;n<=3;n++){
+       const z=amp*n*.038;ctx.globalAlpha=.36;
+       ctx.drawImage(snap,-x*z,-y*z,W*(1+z),H*(1+z));
+      }
+      ctx.restore();
+     }
+     ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=amp;
+     const band=ctx.createRadialGradient(x,y,Math.max(0,radius-width),x,y,radius+width);
+     for(const [a,c] of [[0,'#6900ff00'],[.26,'#a31aff75'],[.49,'#df76ffbf'],[.51,'#fff2ffff'],[.56,'#bd63ffbb'],[1,'#6400ff00']])band.addColorStop(a,c);
+     ctx.fillStyle=band;ctx.fillRect(0,0,W,H);ctx.restore();
+    }
+   }
+   ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=strength*Math.exp(-elapsed*6);
+   ctx.fillStyle='#efbfff';ctx.fillRect(0,0,W,H);ctx.restore();
+   this.glow(ctx,x,y,far*(.12+u*.35),'#bd47ff',power*strength);
   }
  }
 }

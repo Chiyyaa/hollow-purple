@@ -74,7 +74,7 @@ function render(now){
  ctx.setTransform(dpr,0,0,dpr,0,0);const t=now/1000;
  const impactAge=vfx.shot?(now-vfx.shot.at)/1000:99;const grayscale=impactAge>=1.05&&impactAge<1.32?1:0;ctx.save();ctx.filter='grayscale('+Math.max(0,Math.min(1,grayscale))+') contrast('+(1+grayscale*(quiet?.4:6))+')';
  if(!quiet&&phase==='shot'&&impactAge<1.9){
-  const hit=Math.max(0,impactAge-1.05),kick=Math.exp(-impactAge*11)+(impactAge>=1.05?Math.exp(-hit*5):0);
+  const hit=Math.max(0,impactAge-1.05),kick=Math.exp(-impactAge*11)+(impactAge>=1.05?1.55*Math.exp(-hit*4)+1.25*Math.exp(-Math.abs(hit-.27)*10):0);
   const zoom=1+.075*kick;
   ctx.translate(W*.5+Math.sin(impactAge*94)*kick*7,H*.5+Math.sin(impactAge*123)*kick*9);
   ctx.scale(zoom,zoom);ctx.translate(-W*.5,-H*.5);
@@ -171,7 +171,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){music.paus
 addEventListener('pagehide',()=>{stopStream();music.pause();});
 
 
-function refreshVoices(){for(const key of ['blue','red','purple']){$('voiceName-'+key).textContent=(voice.names[key]||'尚未載入五條悟原聲')+(voice.buffers[key]?.duration?' · '+(voice.buffers[key].duration/(key==='purple'?1:1.2)).toFixed(1)+'秒':'');$('test-'+key).disabled=!voice.names[key];}}
+function refreshVoices(){for(const key of ['blue','red','purple']){$('voiceName-'+key).textContent=(voice.names[key]||'尚未載入五條悟原聲')+(voice.buffers[key]?.duration?' · '+voice.buffers[key].duration.toFixed(1)+'秒':'');$('test-'+key).disabled=!voice.names[key];}}
 document.addEventListener('voices-loaded',refreshVoices);
 for(const key of ['blue','red','purple']){
  $('voice-'+key).onchange=async e=>{const file=e.target.files[0];if(!file)return;try{await voice.import(key,file);refreshVoices();toast('已載入原聲：'+file.name);}catch(err){toast(err.message||'無法解碼音效，請選擇 MP3、WAV 或 M4A。');}};
