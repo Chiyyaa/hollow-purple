@@ -20,6 +20,22 @@ assert.ok(Math.abs((s.end.x-s.start.x)/(s.end.y-s.start.y)-fx.aim.x/fx.aim.y)<1e
 fx.projectile(ctx,1300,390,844,false);const near=calls.at(-1);
 fx.projectile(ctx,2000,390,844,false);const far=calls.at(-1);
 assert.ok(far.r<near.r&&far.y<near.y,'Projectile shrinks while receding');
+for(const sign of [-1,1]){
+ const shot=fx.shot;
+ fx.shot={...shot,end:{x:shot.start.x+sign*100,y:shot.start.y-180}};
+ let previous=Infinity;
+ for(let frame=0;frame<=24;frame++){
+  const [,x,y,r]=fx.flight(.25+frame/30);
+  assert.ok(r<previous && x<=1 && y<=1);
+  previous=r;
+  fx.projectile(ctx,shot.at+250+frame*33,390,844,false);
+  const pos=calls.at(-1);
+  assert.equal(Math.sign(pos.x-shot.start.x),sign);
+  assert.ok(pos.y<shot.start.y);
+ }
+ fx.shot=shot;
+}
+assert.ok(fx.flight(.25)[3]>=.039 && fx.flight(.95)[3]<=.013);
 let impacts=0;fx.impact=()=>impacts++;
 fx.projectile(ctx,2200,390,844,false);assert.equal(impacts,0);
 fx.projectile(ctx,2300,390,844,false);assert.equal(impacts,1);

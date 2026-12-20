@@ -87,16 +87,27 @@ class TechniqueVFX{
   if(state==='shot'&&this.shot)this.projectile(ctx,now,W,H,quiet);
   this.a={...a};this.b={...b};
  }
- flight(age){return Math.min(1,Math.max(0,age/1.05));}
+ // Reference frames 7.55–8.60 s. Interpolate horizontal and vertical
+ // progress independently, always retaining the signed palm direction.
+ flight(age){
+  const frames=[[0,0,0,.018],[.12,0,0,.028],[.18,.15,.005,.035],
+   [.25,.42,.117,.04],[.35,.554,.36,.037],[.45,.676,.54,.034],
+   [.55,.77,.712,.03],[.65,.878,.829,.025],[.75,.946,.91,.021],
+   [.85,.973,.964,.017],[.95,1,1,.012],[1.05,1,1,.002]];
+  const i=frames.findIndex(f=>f[0]>=age);
+  if(i<=0)return frames[i===0?0:frames.length-1];
+  const a=frames[i-1],b=frames[i],t=(age-a[0])/(b[0]-a[0]);
+  return a.map((v,k)=>v+(b[k]-v)*t);
+ }
  projectile(ctx,now,W,H,quiet){
-  const s=this.shot,age=(now-s.at)/1000,u=this.flight(age),ease=1-(1-u)**2;
-  const p={x:s.start.x+(s.end.x-s.start.x)*ease,y:s.start.y+(s.end.y-s.start.y)*ease},size=Math.max(s.r,Math.min(s.W,s.H)*.024)*(1-.77*u);
+  const s=this.shot,age=(now-s.at)/1000,u=Math.max(0,Math.min(1,age/1.05)),[,tx,ty,scale]=this.flight(age);
+  const p={x:s.start.x+(s.end.x-s.start.x)*tx,y:s.start.y+(s.end.y-s.start.y)*ty},size=Math.min(s.W,s.H)*scale;
   ctx.save();ctx.scale(W/s.W,H/s.H);
   if(age<1.05){
    this.tint(ctx,s.W,s.H,1-u*.45);this.distortScene(ctx,now,p.x,p.y,size,s.W,s.H,1-u*.7,quiet,1);
-   const dx=s.end.x-s.start.x,dy=s.end.y-s.start.y,len=Math.hypot(dx,dy)||1;
+   const dx=s.end.x-s.start.x,dy=s.end.y-s.start.y;
    // A soft teardrop along the locked flight axis, fading back to the hand.
-   const trail=Math.min(len*ease,size*8);
+   const trail=Math.min(Math.hypot(dx*tx,dy*ty),size*(6+10*u));
    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(dy,dx));
    for(let k=14;k>=0;k--){
     const q=k/14,rad=size*(1-q*.68),cx=-q*trail;
@@ -107,10 +118,10 @@ class TechniqueVFX{
    ctx.globalAlpha=1;ctx.globalCompositeOperation='screen';
    ctx.scale(1+Math.min(1.1,trail/size*.18),1);
    this.glow(ctx,-size*.44,0,size*.92,'#ffd6ff',1);ctx.restore();
-   const flash=Math.max(0,1-age/.28)*(quiet?.2:1);
+   const flash=Math.max(0,1-Math.abs(age-.18)/.16)*(quiet?.2:1);
    this.glow(ctx,s.start.x,s.start.y,s.r*6,'#e293ff',flash);
    this.ring(ctx,s.start.x,s.start.y,s.W*(.02+.52*(1-flash)),'#f3bcff',flash*.85);
-   this.glow(ctx,p.x,p.y,size*2.5,'#ad38ff',.68);
+   this.glow(ctx,p.x,p.y,size*1.55,'#ad38ff',.48);
    this.orb(ctx,p.x,p.y,size,'#b867ff',now/1000,quiet);
   }
   if(age>=1.05&&age<1.32)this.impact(ctx,s,age,quiet);
