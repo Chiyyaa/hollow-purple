@@ -41,11 +41,11 @@ class TechniqueVFX{
   ctx.globalCompositeOperation='screen';
   // Clouds and inward wisps give the sphere volume without a drawn outline.
   for(let k=0;k<(quiet?6:13);k++){
-   const a=k*2.399+t*(k%2?.21:-.27),rad=rr*(.25+((k*.137+t*.09)%1)*1.05),px=x+Math.cos(a)*rad,py=y+Math.sin(a)*rad;
+   const a=k*2.399+t*(k%2?.21:-.27),rad=rr*(.25+(((k*.137+t*.09)%1+1)%1)*1.05),px=x+Math.cos(a)*rad,py=y+Math.sin(a)*rad;
    const cloud=ctx.createRadialGradient(px,py,0,px,py,rr*.65);cloud.addColorStop(0,color+'48');cloud.addColorStop(.5,color+'16');cloud.addColorStop(1,color+'00');ctx.fillStyle=cloud;ctx.fillRect(px-rr*.65,py-rr*.65,rr*1.3,rr*1.3);
   }
   const count=quiet?8:24;ctx.fillStyle=blue?'#58baff':red?'#ff4e65':'#d880ff';
-  for(let k=0;k<count;k++){const u=(k*.137+t*.15)%1,a=k*2.399+t*.1,rad=rr*(1.3+(1-u)*1.5);ctx.globalAlpha=u*.45;ctx.beginPath();ctx.arc(x+Math.cos(a)*rad,y+Math.sin(a)*rad,.5+u*.9,0,7);ctx.fill();}
+  for(let k=0;k<count;k++){const u=((k*.137+t*.15)%1+1)%1,a=k*2.399+t*.1,rad=rr*(1.3+(1-u)*1.5);ctx.globalAlpha=u*.45;ctx.beginPath();ctx.arc(x+Math.cos(a)*rad,y+Math.sin(a)*rad,.5+u*.9,0,7);ctx.fill();}
   ctx.restore();
  }
  corona(ctx,x,y,r,t,charge,quiet){
