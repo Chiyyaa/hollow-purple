@@ -72,12 +72,17 @@ class TechniqueVFX{
   if(state==='red')this.orb(ctx,b.x,b.y-r*.55,r,'#ff284c',t,quiet);
   if(state==='dual'){this.orb(ctx,a.x,a.y-r*.55,r,'#328aff',t,quiet);this.orb(ctx,b.x,b.y-r*.55,r,'#ff284c',t,quiet);}
   if(state==='fusing'){
-   const f=this.fusion,u=Math.min(1,Math.max(0,(now-f.at)/1000)),ease=u*u*(3-2*u),gap=Math.max(r*1.7,Math.hypot(f.a.x-f.b.x,f.a.y-f.b.y)*.5)*(1-ease);
-   const angle=Math.atan2(f.a.y-f.b.y,f.a.x-f.b.x)+ease*Math.PI*.8;
+   const f=this.fusion,u=Math.min(1,Math.max(0,(now-f.at)/FUSION_MS));
+   const smooth=v=>v*v*(3-2*v);
+   const orbit=smooth(u),collapse=smooth(Math.max(0,(u-.42)/.58));
+   const start=Math.hypot(f.a.x-f.b.x,f.a.y-f.b.y)*.5;
+   const spacing=start+(Math.max(2.15*r,start*.74)-start)*smooth(Math.min(1,u/.26));
+   const gap=spacing*(1-collapse);
+   const angle=Math.atan2(f.a.y-f.b.y,f.a.x-f.b.x)+orbit*Math.PI*.92;
    const pa={x:mid.x+Math.cos(angle)*gap,y:mid.y+Math.sin(angle)*gap},pb={x:mid.x-Math.cos(angle)*gap,y:mid.y-Math.sin(angle)*gap};
-   if(u>.4){const power=(u-.4)/.6;this.tint(ctx,W,H,power);this.distortScene(ctx,now,mid.x,mid.y,r,W,H,power,quiet);}
-   ctx.save();ctx.globalAlpha=1-ease*.9;this.orb(ctx,pa.x,pa.y,r*(1-ease*.52),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-ease*.52),'#ff284c',t,quiet);ctx.restore();
-   if(u>.35)this.fusedLight(ctx,mid.x,mid.y,r*.58,t,quiet,(u-.35)/.65,0);
+   if(u>.46){const power=smooth((u-.46)/.54);this.tint(ctx,W,H,power);this.distortScene(ctx,now,mid.x,mid.y,r,W,H,power,quiet);}
+   ctx.save();ctx.globalAlpha=1-collapse;this.orb(ctx,pa.x,pa.y,r*(1-collapse*.56-orbit*.10),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-collapse*.56-orbit*.10),'#ff284c',t,quiet);ctx.restore();
+   if(u>.60)this.fusedLight(ctx,mid.x,mid.y,r*.58,t,quiet,(u-.60)/.40,0);
    this.center=mid;this.radius=r*.58;
   }
   if(state==='purple'||state==='charging'){

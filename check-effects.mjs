@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {FUSION_MS} from './gesture.js';
 let samples=0;
 const ctx=new Proxy({createRadialGradient:()=>({addColorStop(){}}),createLinearGradient:()=>({addColorStop(){}}),drawImage:()=>samples++},{get:(o,k)=>o[k]||(()=>{}),set:(o,k,v)=>(o[k]=v,true)});
 ctx.canvas={width:585,height:1266};
 ctx.arc=(x,y,r)=>assert.ok([x,y,r].every(Number.isFinite)&&r>=0,'Finite positive circle geometry');
-const VFX=vm.runInNewContext(readFileSync('effects.js','utf8')+';TechniqueVFX',{document:{createElement:()=>({getContext:()=>ctx})}});
+const VFX=vm.runInNewContext(readFileSync('effects.js','utf8')+';TechniqueVFX',{FUSION_MS,document:{createElement:()=>({getContext:()=>ctx})}});
 const a={x:180,y:450},b={x:210,y:450},fx=new VFX(),calls=[];
 fx.orb=(ctx,x,y,r,color)=>calls.push({x,y,r,color});
 fx.draw(ctx,'blue',10,a,b,10,390,844);assert.equal(calls.at(-1).x,a.x);assert.equal(calls.at(-1).color,'#328aff');
@@ -82,3 +83,14 @@ energy.drawAftermath(ctx,4300,390,844);
 assert.ok(samples>after);
 assert.equal(lights.length,nLights);
 console.log('PASS: enlarged launch, displaced wake and untinted shockwave.');
+
+const merge=new VFX(),spots=[];
+merge.orb=(ctx,x,y,r,color)=>spots.push({x,y,color});
+merge.draw(ctx,'fusing',0,a,b,10,390,844);
+merge.draw(ctx,'fusing',FUSION_MS/2,a,b,10,390,844);
+const [blue,red]=spots.slice(-2);
+assert.equal(blue.color,'#328aff');assert.equal(red.color,'#ff284c');
+assert.ok(Math.hypot(red.x-blue.x,red.y-blue.y)>35);
+merge.draw(ctx,'fusing',FUSION_MS*.9,a,b,10,390,844);
+assert.equal(spots.at(-1).color,peak.color);
+console.log('PASS: distinct colors at midpoint and indigo at final compression.');

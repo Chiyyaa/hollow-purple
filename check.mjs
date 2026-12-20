@@ -26,13 +26,13 @@ s.update('blue',10);assert.equal(s.update('blue',100),'blue');
 s.update('dual',150);assert.equal(s.update('dual',250),'dual');
 s.update('fist',300);assert.equal(s.update('fist',510),'fusing');
 assert.equal(s.update('fist',1000),'fusing');assert.ok(s.progress>0&&s.progress<1);
-assert.equal(s.update('fist',1600),'purple');assert.equal(s.update('fist',1700),'charging');
-s.update('open',1800);assert.equal(s.update('open',1920),'shot');
-assert.equal(s.update('fist',4000),'shot');assert.equal(s.update('fist',4350),'idle');
+assert.equal(s.update('fist',2310),'purple');assert.equal(s.update('fist',2500),'charging');
+s.update('open',2600);assert.equal(s.update('open',2720),'shot');
+assert.equal(s.update('fist',4800),'shot');assert.equal(s.update('fist',5150),'idle');
 // A brief close jitter must not trigger fusion.
 const j=new Technique();j.update('dual',10);j.update('dual',100);j.update('merge',150);j.update('dual',200);assert.equal(j.state,'dual');
 // Fusion itself advances while holding the same two-finger gesture.
-j.update('merge',250);j.update('merge',500);assert.equal(j.state,'fusing');j.update('merge',1600);assert.equal(j.state,'purple');
+j.update('merge',250);j.update('merge',500);assert.equal(j.state,'fusing');j.update('merge',1600);assert.equal(j.state,'fusing');j.update('merge',2300);assert.equal(j.state,'purple');
 const html=readFileSync('index.html','utf8'),app=readFileSync('app.js','utf8')+readFileSync('recording.js','utf8');
 for(const [,path]of html.matchAll(/(?:src|href)="([^"]+\.(?:css|js|mp4))(?:\?[^"]*)?"/g))assert.ok(readFileSync(path).length);
 assert.ok(html.includes('downloadSilent')&&html.includes('downloadMusic')&&html.includes('chargeMeter'));
@@ -50,7 +50,7 @@ stable.update({kind:'merge',gap:.68},200);
 stable.update({kind:'dual',gap:.76},260);
 stable.update({kind:'merge',gap:.69},330);
 assert.equal(stable.update({kind:'dual',gap:.8},410),'fusing');
-assert.equal(stable.update('merge',1410),'purple');
+assert.equal(stable.update('merge',2210),'purple');
 const separate=new Technique();separate.update('dual',10);separate.update('dual',100);
 separate.update({kind:'merge',gap:.6},200);separate.update({kind:'dual',gap:1.1},350);
 assert.equal(separate.update({kind:'dual',gap:1.1},600),'dual');

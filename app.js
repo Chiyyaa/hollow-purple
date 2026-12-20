@@ -70,14 +70,14 @@ function render(now){
  if(!active&&!demo){const x=W*(W<650?.76:.7),y=H*.4,r=W<650?13:24;vfx.orb(ctx,x-25,y-32,r*.7,'#328aff',t,quiet);vfx.orb(ctx,x+25,y+32,r*.7,'#ff284c',-t,quiet);return;}
  let a,b,r=Math.min(W,H)*.023;
  if(demo){
-  const cycle=(now-t0)%23000,base=now-cycle;
+  const cycle=(now-t0)%23000,base=now-cycle,merged=4300+FUSION_MS;
   a={x:W*.39,y:H*.51};b={x:W*.61,y:H*.51};vfx.aim={x:-.38,y:-.92};
   if(cycle<2000)setPhase('blue');
   else if(cycle<4300)setPhase('dual');
-  else if(cycle<5300)setPhase('fusing');
-  else if(cycle<7000)setPhase('purple');
-  else if(cycle<10000){setPhase('charging');machine.chargeAt=base+7000;a.x=W*.48;b.x=W*.52;a.y=b.y=H*.56;}
-  else if(cycle<12400){setPhase('shot');}
+  else if(cycle<merged)setPhase('fusing');
+  else if(cycle<merged+1700)setPhase('purple');
+  else if(cycle<merged+4700){setPhase('charging');machine.chargeAt=base+merged+1700;a.x=W*.48;b.x=W*.52;a.y=b.y=H*.56;}
+  else if(cycle<merged+7100){setPhase('shot');}
   else setPhase('idle');
   
  }else{
@@ -90,7 +90,7 @@ function render(now){
   else return;
  }
  vfx.draw(ctx,phase,now,a,b,r,W,H,quiet,machine.chargeAt);
- const progress=phase==='fusing'?Math.min(1,(now-vfx.fusion.at)/1000):phase==='charging'?Math.min(1,(now-machine.chargeAt)/950):0;
+ const progress=phase==='fusing'?Math.min(1,(now-vfx.fusion.at)/FUSION_MS):phase==='charging'?Math.min(1,(now-machine.chargeAt)/950):0;
  $('chargeFill').style.width=Math.round(progress*100)+'%';
  $('chargeMeter').hidden=!['fusing','charging'].includes(phase);
 }

@@ -29,6 +29,7 @@ function shotDirection(p,handedness='Right',mirrored=false){
  if(length<1e-6)return {x:0,y:-1};
  return {x:dx/length,y:dy/length};
 }
+const FUSION_MS=1800;
 class Technique{
  constructor(){this.reset();}
  reset(){this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
@@ -38,7 +39,7 @@ class Technique{
   const held=now-this.since;
   if(this.state==='shot'){if(now-this.shotAt>2400)this.reset();return this.state;}
   if(this.state==='fusing'){
-   this.progress=Math.min(1,(now-this.fusionAt)/1000);
+   this.progress=Math.min(1,(now-this.fusionAt)/FUSION_MS);
    if(this.progress>=1){this.state='purple';this.readyAt=now;}
    return this.state;
   }
@@ -161,12 +162,17 @@ class TechniqueVFX{
   if(state==='red')this.orb(ctx,b.x,b.y-r*.55,r,'#ff284c',t,quiet);
   if(state==='dual'){this.orb(ctx,a.x,a.y-r*.55,r,'#328aff',t,quiet);this.orb(ctx,b.x,b.y-r*.55,r,'#ff284c',t,quiet);}
   if(state==='fusing'){
-   const f=this.fusion,u=Math.min(1,Math.max(0,(now-f.at)/1000)),ease=u*u*(3-2*u),gap=Math.max(r*1.7,Math.hypot(f.a.x-f.b.x,f.a.y-f.b.y)*.5)*(1-ease);
-   const angle=Math.atan2(f.a.y-f.b.y,f.a.x-f.b.x)+ease*Math.PI*.8;
+   const f=this.fusion,u=Math.min(1,Math.max(0,(now-f.at)/FUSION_MS));
+   const smooth=v=>v*v*(3-2*v);
+   const orbit=smooth(u),collapse=smooth(Math.max(0,(u-.42)/.58));
+   const start=Math.hypot(f.a.x-f.b.x,f.a.y-f.b.y)*.5;
+   const spacing=start+(Math.max(2.15*r,start*.74)-start)*smooth(Math.min(1,u/.26));
+   const gap=spacing*(1-collapse);
+   const angle=Math.atan2(f.a.y-f.b.y,f.a.x-f.b.x)+orbit*Math.PI*.92;
    const pa={x:mid.x+Math.cos(angle)*gap,y:mid.y+Math.sin(angle)*gap},pb={x:mid.x-Math.cos(angle)*gap,y:mid.y-Math.sin(angle)*gap};
-   if(u>.4){const power=(u-.4)/.6;this.tint(ctx,W,H,power);this.distortScene(ctx,now,mid.x,mid.y,r,W,H,power,quiet);}
-   ctx.save();ctx.globalAlpha=1-ease*.9;this.orb(ctx,pa.x,pa.y,r*(1-ease*.52),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-ease*.52),'#ff284c',t,quiet);ctx.restore();
-   if(u>.35)this.fusedLight(ctx,mid.x,mid.y,r*.58,t,quiet,(u-.35)/.65,0);
+   if(u>.46){const power=smooth((u-.46)/.54);this.tint(ctx,W,H,power);this.distortScene(ctx,now,mid.x,mid.y,r,W,H,power,quiet);}
+   ctx.save();ctx.globalAlpha=1-collapse;this.orb(ctx,pa.x,pa.y,r*(1-collapse*.56-orbit*.10),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-collapse*.56-orbit*.10),'#ff284c',t,quiet);ctx.restore();
+   if(u>.60)this.fusedLight(ctx,mid.x,mid.y,r*.58,t,quiet,(u-.60)/.40,0);
    this.center=mid;this.radius=r*.58;
   }
   if(state==='purple'||state==='charging'){
@@ -474,14 +480,14 @@ function render(now){
  if(!active&&!demo){const x=W*(W<650?.76:.7),y=H*.4,r=W<650?13:24;vfx.orb(ctx,x-25,y-32,r*.7,'#328aff',t,quiet);vfx.orb(ctx,x+25,y+32,r*.7,'#ff284c',-t,quiet);return;}
  let a,b,r=Math.min(W,H)*.023;
  if(demo){
-  const cycle=(now-t0)%23000,base=now-cycle;
+  const cycle=(now-t0)%23000,base=now-cycle,merged=4300+FUSION_MS;
   a={x:W*.39,y:H*.51};b={x:W*.61,y:H*.51};vfx.aim={x:-.38,y:-.92};
   if(cycle<2000)setPhase('blue');
   else if(cycle<4300)setPhase('dual');
-  else if(cycle<5300)setPhase('fusing');
-  else if(cycle<7000)setPhase('purple');
-  else if(cycle<10000){setPhase('charging');machine.chargeAt=base+7000;a.x=W*.48;b.x=W*.52;a.y=b.y=H*.56;}
-  else if(cycle<12400){setPhase('shot');}
+  else if(cycle<merged)setPhase('fusing');
+  else if(cycle<merged+1700)setPhase('purple');
+  else if(cycle<merged+4700){setPhase('charging');machine.chargeAt=base+merged+1700;a.x=W*.48;b.x=W*.52;a.y=b.y=H*.56;}
+  else if(cycle<merged+7100){setPhase('shot');}
   else setPhase('idle');
   
  }else{
@@ -494,7 +500,7 @@ function render(now){
   else return;
  }
  vfx.draw(ctx,phase,now,a,b,r,W,H,quiet,machine.chargeAt);
- const progress=phase==='fusing'?Math.min(1,(now-vfx.fusion.at)/1000):phase==='charging'?Math.min(1,(now-machine.chargeAt)/950):0;
+ const progress=phase==='fusing'?Math.min(1,(now-vfx.fusion.at)/FUSION_MS):phase==='charging'?Math.min(1,(now-machine.chargeAt)/950):0;
  $('chargeFill').style.width=Math.round(progress*100)+'%';
  $('chargeMeter').hidden=!['fusing','charging'].includes(phase);
 }

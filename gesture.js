@@ -28,6 +28,7 @@ export function shotDirection(p,handedness='Right',mirrored=false){
  if(length<1e-6)return {x:0,y:-1};
  return {x:dx/length,y:dy/length};
 }
+export const FUSION_MS=1800;
 export class Technique{
  constructor(){this.reset();}
  reset(){this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
@@ -37,7 +38,7 @@ export class Technique{
   const held=now-this.since;
   if(this.state==='shot'){if(now-this.shotAt>2400)this.reset();return this.state;}
   if(this.state==='fusing'){
-   this.progress=Math.min(1,(now-this.fusionAt)/1000);
+   this.progress=Math.min(1,(now-this.fusionAt)/FUSION_MS);
    if(this.progress>=1){this.state='purple';this.readyAt=now;}
    return this.state;
   }
