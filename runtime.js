@@ -89,6 +89,7 @@ class HandSmoother{
 
 // Matched to the supplied yuki clip: compact light sources, optical warps,
 // receding release, a brief monochrome impact, then a fading scene ripple.
+const FUSION_BLUE='#624aff';
 class TechniqueVFX{
  constructor(){this.phase='idle';this.last=0;this.center={x:0,y:0};this.radius=8;this.shot=null;this.fusion=null;this.aftermath=[];this.a=null;this.b=null;}
  clear(){this.phase='idle';this.shot=null;this.fusion=null;this.aftermath=[];this.a=this.b=null;}
@@ -98,15 +99,15 @@ class TechniqueVFX{
  }
  orb(ctx,x,y,r,color,t,quiet=false){
   const rr=Math.max(.1,r*(1+Math.sin(t*4.1)*.025)),blue=color==='#328aff',red=color==='#ff284c';
-  const hue=blue?'#184aff':red?'#ff1025':color==='#624aff'?color:'#c02aff';
+  const hue=blue?'#184aff':red?'#ff1025':FUSION_BLUE;
   ctx.save();ctx.globalCompositeOperation='screen';
   const g=ctx.createRadialGradient(x,y,0,x,y,rr*3.4);
-  g.addColorStop(0,blue?'#d5e7ff':'#fff2ff');g.addColorStop(.15,blue?'#c3d9ff':'#fff2ff');g.addColorStop(.24,blue?'#90b2ff':red?'#ffb1ab':color==='#624aff'?'#bfceff':'#efb4ff');g.addColorStop(.38,hue+'ee');g.addColorStop(.55,hue+'a0');g.addColorStop(.76,hue+'32');g.addColorStop(1,hue+'00');ctx.fillStyle=g;ctx.fillRect(x-rr*3.4,y-rr*3.4,rr*6.8,rr*6.8);
+  g.addColorStop(0,blue?'#d5e7ff':'#fff2ff');g.addColorStop(.15,blue?'#c3d9ff':'#fff2ff');g.addColorStop(.24,blue?'#90b2ff':red?'#ffb1ab':'#bfceff');g.addColorStop(.38,hue+'ee');g.addColorStop(.55,hue+'a0');g.addColorStop(.76,hue+'32');g.addColorStop(1,hue+'00');ctx.fillStyle=g;ctx.fillRect(x-rr*3.4,y-rr*3.4,rr*6.8,rr*6.8);
   // Uneven, diffuse bloom; no hard sphere shell, orbit or line on red.
   for(let k=0;k<(quiet?2:5);k++){const a=k*2.399+t*.35,dist=rr*(.7+.18*Math.sin(t*3+k));this.glow(ctx,x+Math.cos(a)*dist,y+Math.sin(a)*dist,rr*.3,hue,.18);}
   ctx.restore();
  }
- tint(ctx,W,H,power){ctx.save();ctx.globalCompositeOperation='soft-light';ctx.fillStyle='rgba(192,69,242,'+Math.max(0,power)*.48+')';ctx.fillRect(0,0,W,H);ctx.restore();}
+ tint(ctx,W,H,power){ctx.save();ctx.globalCompositeOperation='soft-light';ctx.fillStyle='rgba(111,81,255,'+Math.max(0,power)*.48+')';ctx.fillRect(0,0,W,H);ctx.restore();}
  ring(ctx,x,y,r,color,alpha){ctx.save();ctx.globalAlpha=Math.max(0,alpha);ctx.strokeStyle=color;ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,y,Math.max(.1,r),0,Math.PI*2);ctx.stroke();ctx.restore();}
  enter(state,now,a,b,r,W,H){
   if(state===this.phase)return;this.phase=state;
@@ -117,7 +118,7 @@ class TechniqueVFX{
    // One ray, shortened at the first boundary. Independent x/y clamping bends it.
    const vx=aim.x*Math.min(W,H)*.92,vy=aim.y*Math.min(W,H)*.92;
    let reach=1;for(const [v,s,lo,hi]of [[vx,start.x,W*.06,W*.94],[vy,start.y,H*.06,H*.94]]){if(v>0)reach=Math.min(reach,Math.max(0,(hi-s)/v));else if(v<0)reach=Math.min(reach,Math.max(0,(lo-s)/v));}
-   this.shot={at:now,start,end:{x:start.x+vx*reach,y:start.y+vy*reach},r:Math.max(2,this.radius||r*.58),W,H};
+   this.shot={at:now,white:this.chargeWhite||0,start,end:{x:start.x+vx*reach,y:start.y+vy*reach},r:Math.max(2,this.radius||r*.58),W,H};
    this.aftermath.push(this.shot);if(this.aftermath.length>3)this.aftermath.shift();
   }
  }
@@ -147,13 +148,12 @@ class TechniqueVFX{
   // Tint the visible scene while retaining its texture and lighting.
   ctx.globalCompositeOperation='color';
   const tint=ctx.createRadialGradient(x,y,0,x,y,R*1.8);
-  const cool=this.phase==='fusing'||this.phase==='purple'||this.phase==='charging';
-  tint.addColorStop(0,(cool?'rgba(87,64,255,':'rgba(184,51,238,')+power*.74+')');
-  tint.addColorStop(.48,(cool?'rgba(129,65,247,':'rgba(174,46,227,')+power*.55+')');tint.addColorStop(1,'rgba(156,40,218,0)');
+  tint.addColorStop(0,'rgba(87,64,255,'+power*.74+')');
+  tint.addColorStop(.48,'rgba(129,65,247,'+power*.55+')');tint.addColorStop(1,'rgba(156,40,218,0)');
   ctx.fillStyle=tint;ctx.fillRect(x-R*1.8,y-R*1.8,R*3.6,R*3.6);
   ctx.globalCompositeOperation='soft-light';
   const light=ctx.createRadialGradient(x,y,0,x,y,R*1.3);
-  light.addColorStop(0,'rgba(218,127,255,'+power*.4+')');light.addColorStop(1,'rgba(148,49,216,0)');ctx.fillStyle=light;ctx.fillRect(x-R*1.3,y-R*1.3,R*2.6,R*2.6);ctx.restore();
+  light.addColorStop(0,'rgba(156,165,255,'+power*.4+')');light.addColorStop(1,'rgba(91,65,255,0)');ctx.fillStyle=light;ctx.fillRect(x-R*1.3,y-R*1.3,R*2.6,R*2.6);ctx.restore();
  }
  draw(ctx,state,now,a,b,r,W,H,quiet=false,chargeAt=0){
   this.enter(state,now,a,b,r,W,H);const t=now/1000,mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2-r*.65};
@@ -173,6 +173,7 @@ class TechniqueVFX{
    const elapsed=Math.max(0,now-chargeAt);
    const charge=state==='charging'?Math.min(1,elapsed/950):0;
    const white=charge*charge*(3-2*charge);
+   this.chargeWhite=white;
    const phase=Math.max(0,now-(this.pulseAt??now))/760;
    const pulse=Math.sin(phase*2*Math.PI)*(quiet?.22:1);
    const x=mid.x,y=mid.y-r*.8*Math.min(1,charge*5);
@@ -210,7 +211,9 @@ class TechniqueVFX{
   const p={x:s.start.x+(s.end.x-s.start.x)*tx,y:s.start.y+(s.end.y-s.start.y)*ty},size=Math.min(s.W,s.H)*scale;
   ctx.save();ctx.scale(W/s.W,H/s.H);
   if(age<1.05){
-   this.tint(ctx,s.W,s.H,1-u*.45);this.distortScene(ctx,now,p.x,p.y,size,s.W,s.H,1-u*.7,quiet,1);
+   const residual=(s.white||0)*Math.max(0,1-age/.24)**2;
+   this.tint(ctx,s.W,s.H,1-u*.45-residual*.42);
+   this.distortScene(ctx,now,p.x,p.y,size,s.W,s.H,1-u*.7-residual*.30,quiet,1);
    const dx=s.end.x-s.start.x,dy=s.end.y-s.start.y;
    // A soft teardrop along the locked flight axis, fading back to the hand.
    const trail=Math.min(Math.hypot(dx*tx,dy*ty),size*(6+10*u));
@@ -218,17 +221,18 @@ class TechniqueVFX{
    for(let k=14;k>=0;k--){
     const q=k/14,rad=size*(1-q*.68),cx=-q*trail;
     const haze=ctx.createRadialGradient(cx,0,0,cx,0,rad*4);
-    haze.addColorStop(0,'#f4caff');haze.addColorStop(.23,'#b135ff');haze.addColorStop(.52,'#7600dc99');haze.addColorStop(1,'#7300ef00');
+    haze.addColorStop(0,'#e5ebff');haze.addColorStop(.23,FUSION_BLUE);haze.addColorStop(.52,'#3423dc99');haze.addColorStop(1,'#4324ef00');
     ctx.globalAlpha=(1-q)*.49;ctx.fillStyle=haze;ctx.fillRect(cx-rad*4,-rad*4,rad*8,rad*8);
    }
    ctx.globalAlpha=1;ctx.globalCompositeOperation='screen';
    ctx.scale(1+Math.min(1.1,trail/size*.18),1);
-   this.glow(ctx,-size*.44,0,size*.92,'#ffd6ff',1);ctx.restore();
+   this.glow(ctx,-size*.44,0,size*.92,'#f0f5ff',1);ctx.restore();
    const flash=Math.max(0,1-Math.abs(age-.18)/.16)*(quiet?.2:1);
-   this.glow(ctx,s.start.x,s.start.y,s.r*6,'#e293ff',flash);
-   this.ring(ctx,s.start.x,s.start.y,s.W*(.02+.52*(1-flash)),'#f3bcff',flash*.85);
-   this.glow(ctx,p.x,p.y,size*1.55,'#ad38ff',.48);
-   this.orb(ctx,p.x,p.y,size,'#b867ff',now/1000,quiet);
+   this.glow(ctx,s.start.x,s.start.y,s.r*6,'#93a5ff',flash);
+   this.ring(ctx,s.start.x,s.start.y,s.W*(.02+.52*(1-flash)),'#dce6ff',flash*.85);
+   this.glow(ctx,p.x,p.y,size*1.55,'#594aff',.48);
+   this.orb(ctx,p.x,p.y,size,FUSION_BLUE,now/1000,quiet);
+   if(residual>0)this.glow(ctx,p.x,p.y,size*2.2,'#ffffff',residual*(quiet?.55:.85));
   }
   if(age>=1.05&&age<1.32)this.impact(ctx,s,age,quiet);
   ctx.restore();
@@ -238,7 +242,7 @@ class TechniqueVFX{
   ctx.save();if(!quiet){ctx.fillStyle=invert?'#fff':'#000';ctx.globalAlpha=.10;ctx.fillRect(0,0,s.W,s.H);ctx.globalAlpha=1;
    // Brief tapered manga impact rays converge on the distant core.
    ctx.fillStyle=invert?'#fff':'#000';for(let k=0;k<42;k++){const a=k/42*Math.PI*2+.04*Math.sin(k*9),far=Math.hypot(s.W,s.H)*1.6,near=R*(3+(k%7)*2),spread=.004+(k%4)*.003;ctx.beginPath();ctx.moveTo(x+Math.cos(a)*near,y+Math.sin(a)*near);ctx.lineTo(x+Math.cos(a-spread)*far,y+Math.sin(a-spread)*far);ctx.lineTo(x+Math.cos(a+spread)*far,y+Math.sin(a+spread)*far);ctx.closePath();ctx.fill();}}
-  this.glow(ctx,x,y,R*1.1,'#c868ff',1);ctx.fillStyle='#09020f';ctx.beginPath();ctx.arc(x,y,R,0,7);ctx.fill();this.ring(ctx,x,y,R*1.08,'#f2c9ff',1);ctx.restore();
+  this.glow(ctx,x,y,R*1.1,'#746aff',1);ctx.fillStyle='#09020f';ctx.beginPath();ctx.arc(x,y,R,0,7);ctx.fill();this.ring(ctx,x,y,R*1.08,'#d5deff',1);ctx.restore();
  }
  fusedLight(ctx,x,y,r,t,quiet,progress,white){
   const fade=progress*progress*(3-2*progress);
@@ -261,7 +265,7 @@ class TechniqueVFX{
    ctx.globalAlpha=strength*(i===0?.85:.58);ctx.fillStyle=beam;ctx.fillRect(-.37,-.7,1.38,1.4);ctx.restore();
   }
   ctx.globalAlpha=fade;ctx.rotate(1.12);ctx.scale(1.52,1);
-  this.orb(ctx,0,0,r,'#624aff',t,quiet);ctx.restore();
+  this.orb(ctx,0,0,r,FUSION_BLUE,t,quiet);ctx.restore();
  }
  energyWave(ctx,x,y,r,phase,white,quiet){
   ctx.save();ctx.globalCompositeOperation='screen';
@@ -324,13 +328,13 @@ class TechniqueVFX{
      }
      ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=amp;
      const band=ctx.createRadialGradient(x,y,Math.max(0,radius-width),x,y,radius+width);
-     for(const [a,c] of [[0,'#6900ff00'],[.26,'#a31aff75'],[.49,'#df76ffbf'],[.51,'#fff2ffff'],[.56,'#bd63ffbb'],[1,'#6400ff00']])band.addColorStop(a,c);
+     for(const [a,c] of [[0,'#3529ff00'],[.26,'#493bff75'],[.49,'#8991ffbf'],[.51,'#f3f7ffff'],[.56,'#6c68ffbb'],[1,'#372aff00']])band.addColorStop(a,c);
      ctx.fillStyle=band;ctx.fillRect(0,0,W,H);ctx.restore();
     }
    }
    ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha=strength*Math.exp(-elapsed*6);
-   ctx.fillStyle='#efbfff';ctx.fillRect(0,0,W,H);ctx.restore();
-   this.glow(ctx,x,y,far*(.12+u*.35),'#bd47ff',power*strength);
+   ctx.fillStyle='#c4ceff';ctx.fillRect(0,0,W,H);ctx.restore();
+   this.glow(ctx,x,y,far*(.12+u*.35),'#5c50ff',power*strength);
   }
  }
 }

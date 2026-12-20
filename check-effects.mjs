@@ -63,3 +63,11 @@ assert.ok(lights.at(-1).alpha>lights.find(l=>l.color==='#b736ff').alpha);
 energy.draw(ctx,'charging',2600,a,b,10,390,844,true,1600);
 assert.ok(lights.at(-1).alpha<1);
 console.log('PASS: anchored pulse, white charge and gentle mode.');
+
+energy.draw(ctx,'shot',2700,a,b,10,390,844);
+assert.equal(energy.shot.white,1);
+for(const ms of [0,100,250,500,800,1000]){
+ energy.projectile(ctx,2700+ms,390,844,false);
+ assert.equal(calls.at(-1).color,peak.color,'Flight matches fused hue at '+ms+'ms');
+}
+console.log('PASS: blue-violet continuity from charge to impact.');
