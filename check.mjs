@@ -11,9 +11,14 @@ assert.equal(classify(hand([0,1])),'dual');assert.equal(classify(hand([0,1],.05)
 assert.equal(classify(hand([0,1,2,3])),'open');assert.equal(classify(hand([0,1,2])),'open');
 assert.equal(classify(hand([])),'fist');
 const l=shotDirection(hand([0]),'Left'),r=shotDirection(hand([0]),'Right');
-assert.ok(l.x<0&&r.x>0,'Left and right hands launch toward distinct screen sides');
+assert.deepEqual(l,r,'Hand labels must not force a fixed left/right shooting bias');
 const mirror=hand([0]).map(p=>({...p,x:1-p.x}));
 assert.ok(Math.abs(shotDirection(mirror,'Left',true).x+l.x)<1e-9,'Front camera mirrors aim without swapping physical handedness');
+const curled=hand([]),opened=hand([0,1,2,3]);
+assert.deepEqual(shotDirection(curled,'Left'),shotDirection(opened,'Left'),'Curled or spread fingertips must not change the palm aim');
+const rightward=hand([]).map(p=>({x:1-p.y,y:p.x,z:p.z}));
+assert.ok(shotDirection(rightward,'Left').x>.9,'A left hand pointing right must shoot right');
+assert.ok(shotDirection(hand([]),'Left').y<-.9,'An upright left hand must shoot forward/up, without forced side bias');
 // Rotating the hand in 3D must preserve extension classification.
 const tilted=hand([0]).map(p=>({x:p.x,y:p.y*.5,z:p.y*Math.sqrt(.75)}));assert.equal(classify(tilted),'blue');
 const s=new Technique();
@@ -52,4 +57,4 @@ assert.equal(separate.update({kind:'dual',gap:1.1},600),'dual');
 console.log('PASS: close fingers with depth mismatch and threshold jitter fuse; separated fingers stay dual.');
 
 
-assert.ok(html.includes('exportMusic')&&html.includes('exportCustom')&&html.includes('yuki.m4a'));assert.ok(app.includes("music.src=custom?audioURL:'yuki.m4a?v=5.3'"));
+assert.ok(html.includes('exportMusic')&&html.includes('exportCustom')&&html.includes('yuki.m4a'));assert.ok(app.includes("music.src=custom?audioURL:'yuki.m4a?v=5.4'"));

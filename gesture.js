@@ -21,10 +21,12 @@ export function analyse(p){
 }
 export function classify(p){return analyse(p).kind;}
 export function shotDirection(p,handedness='Right',mirrored=false){
- const wrist=p[0],tip=p[8],dx=tip.x-wrist.x,dy=tip.y-wrist.y,length=Math.hypot(dx,dy)||1;
- const side=(handedness==='Left'?-1:1)*(mirrored?-1:1);
- const x=dx/length+side*.5,y=Math.abs(dy/length)>.15?dy/length:-.75,n=Math.hypot(x,y)||1;
- return {x:x/n,y:y/n};
+ // Points are already mapped to the visible camera, including its mirror.
+ // Use the palm axis: curled tips and opening fingers cannot steer the shot.
+ const wrist=p[0],knuckle=p[9],dx=knuckle.x-wrist.x,dy=knuckle.y-wrist.y;
+ const length=Math.hypot(dx,dy);
+ if(length<1e-6)return {x:0,y:-1};
+ return {x:dx/length,y:dy/length};
 }
 export class Technique{
  constructor(){this.reset();}

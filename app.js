@@ -72,7 +72,7 @@ function render(now){
  requestAnimationFrame(render);detection(now);
  const dt=Math.min(.06,(now-frameAt)/1000||.016);frameAt=now;
  ctx.setTransform(dpr,0,0,dpr,0,0);const t=now/1000;
- const impactAge=vfx.shot?(now-vfx.shot.at)/1000:99;const grayscale=phase==='shot'?1:Math.max(0,1-(impactAge-2.4)/1.2);ctx.save();ctx.filter='grayscale('+Math.max(0,Math.min(1,grayscale))+') contrast('+(1+grayscale*.1)+')';
+ const impactAge=vfx.shot?(now-vfx.shot.at)/1000:99;const grayscale=impactAge>=1.05&&impactAge<1.32?1:0;ctx.save();ctx.filter='grayscale('+Math.max(0,Math.min(1,grayscale))+') contrast('+(1+grayscale*(quiet?.4:6))+')';
  if(active&&video.readyState>=2){ctx.save();const s=Math.max(W/video.videoWidth,H/video.videoHeight),w=video.videoWidth*s,h=video.videoHeight*s;if(front){ctx.translate(W,0);ctx.scale(-1,1);}ctx.drawImage(video,(W-w)/2,(H-h)/2,w,h);ctx.restore();ctx.fillStyle='rgba(11,4,25,.10)';ctx.fillRect(0,0,W,H);}else background(now);
  ctx.restore();
  vfx.drawAftermath(ctx,now,W,H,quiet);
@@ -80,7 +80,7 @@ function render(now){
  let a,b,r=Math.min(W,H)*.023;
  if(demo){
   const cycle=(now-t0)%23000,base=now-cycle;
-  a={x:W*.39,y:H*.51};b={x:W*.61,y:H*.51};vfx.aim={x:.38,y:-.92};
+  a={x:W*.39,y:H*.51};b={x:W*.61,y:H*.51};vfx.aim={x:-.38,y:-.92};
   if(cycle<2000)setPhase('blue');
   else if(cycle<4300)setPhase('dual');
   else if(cycle<5300)setPhase('fusing');
@@ -94,7 +94,7 @@ function render(now){
   if(points){
    const k=1-Math.exp(-dt*45),target=handFilter.sample(now)||points;
    drawPoints=target.map((p,i)=>drawPoints?{x:drawPoints[i].x+(p.x-drawPoints[i].x)*k,y:drawPoints[i].y+(p.y-drawPoints[i].y)*k}:p);
-   vfx.aim=shotDirection(drawPoints,handSide,front);a=drawPoints[8];b=drawPoints[12];const desired=Math.max(7,Math.min(18,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.10));orbRadius=orbRadius?orbRadius+(desired-orbRadius)*(1-Math.exp(-dt*12)):desired;r=orbRadius;
+   if(phase!=='shot'&&machine.candidate!=='open')vfx.aim=shotDirection(drawPoints,handSide,front);a=drawPoints[8];b=drawPoints[12];const desired=Math.max(7,Math.min(18,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.10));orbRadius=orbRadius?orbRadius+(desired-orbRadius)*(1-Math.exp(-dt*12)):desired;r=orbRadius;
   }else if(['fusing','purple','charging','shot'].includes(phase)){a=vfx.a||{x:W*.47,y:H*.52};b=vfx.b||{x:W*.53,y:H*.52};r=orbRadius||Math.min(W,H)*.023;}
   else return;
  }
@@ -135,7 +135,7 @@ async function record(){
 }
 async function mixMusic(){
  if(!pendingVideo||mixJob)return;
- const original=pendingVideo,job={cancelled:false},custom=$('exportMusic').value==='custom',trackName=custom?'所選配樂':'yuki 配樂';if(custom&&!audioURL){toast('請先選擇配樂檔案。');return;}music.pause();music.src=custom?audioURL:'yuki.m4a?v=5.3';music.load();mixJob=job;$('downloadMusic').disabled=true;$('exportMusic').disabled=true;$('exportMusicFile').disabled=true;
+ const original=pendingVideo,job={cancelled:false},custom=$('exportMusic').value==='custom',trackName=custom?'所選配樂':'yuki 配樂';if(custom&&!audioURL){toast('請先選擇配樂檔案。');return;}music.pause();music.src=custom?audioURL:'yuki.m4a?v=5.4';music.load();mixJob=job;$('downloadMusic').disabled=true;$('exportMusic').disabled=true;$('exportMusicFile').disabled=true;
  const clip=document.createElement('video'),mixCanvas=document.createElement('canvas');clip.muted=false;clip.volume=1;clip.playsInline=true;const url=URL.createObjectURL(original);clip.src=url;
  let exportStream=null,encoder=null,raf=0;
  try{
