@@ -74,10 +74,11 @@ function render(now){
  const dt=Math.min(.06,(now-frameAt)/1000||.016);frameAt=now;
  ctx.setTransform(dpr,0,0,dpr,0,0);const t=now/1000;
  if(active&&video.readyState>=2){ctx.save();const s=Math.max(W/video.videoWidth,H/video.videoHeight),w=video.videoWidth*s,h=video.videoHeight*s;if(front){ctx.translate(W,0);ctx.scale(-1,1);}ctx.drawImage(video,(W-w)/2,(H-h)/2,w,h);ctx.restore();ctx.fillStyle='rgba(11,4,25,.10)';ctx.fillRect(0,0,W,H);}else background(now);
- if(!active&&!demo){const x=W*(W<650?.76:.7),y=H*.4,r=W<650?23:42;orb(x-25,y-32,r*.7,colors.blue,t);orb(x+25,y+32,r*.7,colors.red,-t);return;}
+ vfx.drawAftermath(ctx,now,W,H,quiet);
+ if(!active&&!demo){const x=W*(W<650?.76:.7),y=H*.4,r=W<650?23:42;vfx.orb(ctx,x-25,y-32,r*.7,'#328aff',t,quiet);orb(x+25,y+32,r*.7,colors.red,-t);return;}
  let a,b,r=Math.min(W,H)*.04;
  if(demo){
-  const cycle=(now-t0)%16500,base=now-cycle;
+  const cycle=(now-t0)%23000,base=now-cycle;
   a={x:W*.39,y:H*.51};b={x:W*.61,y:H*.51};
   if(cycle<2000)setPhase('blue');
   else if(cycle<4300)setPhase('dual');
@@ -86,7 +87,7 @@ function render(now){
   else if(cycle<10000){setPhase('charging');machine.chargeAt=base+7000;a.x=W*.48;b.x=W*.52;a.y=b.y=H*.56;}
   else if(cycle<12400){setPhase('shot');}
   else setPhase('idle');
-  if(cycle>=12400)vfx.clear();
+  
  }else{
   if(['fusing','shot'].includes(machine.state))setPhase(machine.update(machine.candidate,now));
   if(points){
