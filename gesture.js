@@ -8,10 +8,12 @@ export function extended(p,tip,pip,mcp){
 export function analyse(p){
  const flags=[[8,6,5],[12,10,9],[16,14,13],[20,18,17]].map(v=>extended(p,...v));
  const [index,middle]=flags,palm=Math.max(distance(p[5],p[17]),distance(p[0],p[9])*.65,.035);
- const gap=distance(p[8],p[12])/palm,closure=flags.filter(Boolean).length;
+ const planar=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ const screenPalm=Math.max(planar(p[5],p[17]),planar(p[0],p[9])*.65,.035);
+ const gap=planar(p[8],p[12])/screenPalm,closure=flags.filter(Boolean).length;
  let kind='other';
  if(closure>=3)kind='open';
- else if(index&&middle)kind=gap<.48?'merge':'dual';
+ else if(index&&middle)kind=gap<.72?'merge':'dual';
  else if(index)kind='blue';
  else if(middle)kind='red';
  else if(closure===0)kind='fist';
@@ -26,7 +28,7 @@ export function shotDirection(p,handedness='Right',mirrored=false){
 }
 export class Technique{
  constructor(){this.reset();}
- reset(){this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
+ reset(){this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
  update(input,now){
   const gesture=typeof input==='string'?input:input.kind;
   if(gesture!==this.candidate){this.candidate=gesture;this.since=now;}
@@ -46,10 +48,12 @@ export class Technique{
   if(gesture==='red'&&held>70){this.red=true;this.state='red';}
   if((gesture==='dual'||gesture==='merge')&&held>70){this.blue=true;this.red=true;this.state='dual';}
   // Closing a hand after summoning both colors compresses them, rather than resetting.
-  if((gesture==='merge'||gesture==='fist')&&this.blue&&this.red){
+  const near=gesture==='merge'||gesture==='fist'||(this.mergeAt&&gesture==='dual'&&typeof input==='object'&&input.gap<.86);
+  if(near&&this.blue&&this.red){
+   this.lastCloseAt=now;
    if(!this.mergeAt)this.mergeAt=now;
    if(now-this.mergeAt>180){this.state='fusing';this.fusionAt=now;this.progress=0;}
-  }else this.mergeAt=0;
+  }else if(now-this.lastCloseAt>120)this.mergeAt=0;
   return this.state;
  }
 }

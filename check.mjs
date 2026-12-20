@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {classify,Technique,shotDirection} from './gesture.js';
-function hand(open,separation=.22){
+import {analyse,classify,Technique,shotDirection} from './gesture.js';
+function hand(open,separation=.34){
  const p=Array.from({length:21},()=>({x:.5,y:.7,z:0}));p[0]={x:.5,y:.92,z:0};
  [5,9,13,17].forEach((m,i)=>{const x=.32+i*.12;p[m]={x,y:.65,z:0};p[m+1]={x,y:.49,z:0};p[m+2]={x,y:.4,z:0};p[m+3]=open.includes(i)?{x,y:.27,z:0}:{x:x+.025,y:.64,z:0};});
  if(open.includes(0)&&open.includes(1)){p[8].x=.4;p[12].x=.4+separation;}return p;
@@ -36,3 +36,18 @@ assert.ok(!app.includes('if(musicOn)playMusic()'));
 assert.ok(app.includes("ctx.filter='grayscale("));
 assert.ok(html.includes('voice-blue')&&html.includes('voice-red')&&html.includes('voice-purple'));
 console.log('PASS: 3D hand classification, fist fusion/charging/release, jitter, timeline, audio routing and deployed asset checks.');
+
+// Touching fingers must merge even when inferred fingertip depth differs.
+const close=hand([0,1],.20);close[8].z=-.22;close[12].z=.12;
+assert.equal(analyse(close).kind,'merge');
+const stable=new Technique();stable.update('dual',10);stable.update('dual',100);
+stable.update({kind:'merge',gap:.68},200);
+stable.update({kind:'dual',gap:.76},260);
+stable.update({kind:'merge',gap:.69},330);
+assert.equal(stable.update({kind:'dual',gap:.8},410),'fusing');
+assert.equal(stable.update('merge',1410),'purple');
+const separate=new Technique();separate.update('dual',10);separate.update('dual',100);
+separate.update({kind:'merge',gap:.6},200);separate.update({kind:'dual',gap:1.1},350);
+assert.equal(separate.update({kind:'dual',gap:1.1},600),'dual');
+console.log('PASS: close fingers with depth mismatch and threshold jitter fuse; separated fingers stay dual.');
+

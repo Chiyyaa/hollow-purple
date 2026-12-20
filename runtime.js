@@ -9,10 +9,12 @@ function extended(p,tip,pip,mcp){
 function analyse(p){
  const flags=[[8,6,5],[12,10,9],[16,14,13],[20,18,17]].map(v=>extended(p,...v));
  const [index,middle]=flags,palm=Math.max(distance(p[5],p[17]),distance(p[0],p[9])*.65,.035);
- const gap=distance(p[8],p[12])/palm,closure=flags.filter(Boolean).length;
+ const planar=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ const screenPalm=Math.max(planar(p[5],p[17]),planar(p[0],p[9])*.65,.035);
+ const gap=planar(p[8],p[12])/screenPalm,closure=flags.filter(Boolean).length;
  let kind='other';
  if(closure>=3)kind='open';
- else if(index&&middle)kind=gap<.48?'merge':'dual';
+ else if(index&&middle)kind=gap<.72?'merge':'dual';
  else if(index)kind='blue';
  else if(middle)kind='red';
  else if(closure===0)kind='fist';
@@ -27,7 +29,7 @@ function shotDirection(p,handedness='Right',mirrored=false){
 }
 class Technique{
  constructor(){this.reset();}
- reset(){this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
+ reset(){this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
  update(input,now){
   const gesture=typeof input==='string'?input:input.kind;
   if(gesture!==this.candidate){this.candidate=gesture;this.since=now;}
@@ -47,10 +49,12 @@ class Technique{
   if(gesture==='red'&&held>70){this.red=true;this.state='red';}
   if((gesture==='dual'||gesture==='merge')&&held>70){this.blue=true;this.red=true;this.state='dual';}
   // Closing a hand after summoning both colors compresses them, rather than resetting.
-  if((gesture==='merge'||gesture==='fist')&&this.blue&&this.red){
+  const near=gesture==='merge'||gesture==='fist'||(this.mergeAt&&gesture==='dual'&&typeof input==='object'&&input.gap<.86);
+  if(near&&this.blue&&this.red){
+   this.lastCloseAt=now;
    if(!this.mergeAt)this.mergeAt=now;
    if(now-this.mergeAt>180){this.state='fusing';this.fusionAt=now;this.progress=0;}
-  }else this.mergeAt=0;
+  }else if(now-this.lastCloseAt>120)this.mergeAt=0;
   return this.state;
  }
 }
@@ -73,7 +77,7 @@ class TechniqueVFX{
   if(state==='shot'){
    const start={...this.center},aim=this.aim||{x:0,y:-1},distance=Math.min(W,H)*1.1;
    this.shot={at:now,start,end:{x:Math.max(W*.08,Math.min(W*.92,start.x+aim.x*distance)),y:Math.max(H*.1,Math.min(H*.88,start.y+aim.y*distance))},r:this.radius||r};
-   this.aftermath.push({at:now,start:{...start},end:{...this.shot.end},r:this.shot.r,W,H,seed:now*.001});
+   this.aftermath.push({at:now,start:{...start},end:{...this.shot.end},r:Math.max(this.shot.r,Math.min(W,H)*.04),W,H,seed:now*.001});
    if(this.aftermath.length>3)this.aftermath.shift();
    this.burst(start.x,start.y,60,'#bd68ff',300,now);
   }
@@ -123,7 +127,7 @@ class TechniqueVFX{
   if(state==='dual'){
    this.orb(ctx,a.x,a.y-8,r,'#328aff',t,quiet);this.orb(ctx,b.x,b.y-8,r,'#ff284c',t,quiet);
    const tension=Math.max(0,1-Math.hypot(a.x-b.x,a.y-b.y)/(r*9));
-   if(tension>.1){this.arc(ctx,a,b,'#c98cff',t,tension*.9);this.glow(ctx,mid.x,mid.y,r*tension*.55,'#b35bff',tension);}
+   if(tension>.1){this.glow(ctx,mid.x,mid.y,r*tension*.55,'#b35bff',tension);}
   }
   if(state==='fusing'){
    const f=this.fusion,u=Math.min(1,(now-f.at)/1000),ease=u*u*(3-2*u),spin=u*u*Math.PI*4;
@@ -132,7 +136,7 @@ class TechniqueVFX{
    const pa={x:x+Math.cos(spin+angle)*gap,y:y+Math.sin(spin+angle)*gap*.6};
    const pb={x:x-Math.cos(spin+angle)*gap,y:y-Math.sin(spin+angle)*gap*.6};
    for(let k=6;k>0;k--){const lag=spin+angle-k*.1,fade=(1-k/7)*(1-u)*.25;this.glow(ctx,x+Math.cos(lag)*gap,y+Math.sin(lag)*gap*.6,r*.45,'#328aff',fade);this.glow(ctx,x-Math.cos(lag)*gap,y-Math.sin(lag)*gap*.6,r*.45,'#ff284c',fade);}
-   this.orb(ctx,pa.x,pa.y,r*(1-u*.7),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-u*.7),'#ff284c',-t,quiet);this.arc(ctx,pa,pb,'#f2bdff',t,.8);
+   this.orb(ctx,pa.x,pa.y,r*(1-u*.7),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-u*.7),'#ff284c',-t,quiet);
    this.glow(ctx,x,y,r*(.25+ease*1.1),'#b45bff',ease);
    this.ring(ctx,x,y,r*(5-3.6*ease),'#dca9ff',Math.sin(u*Math.PI)*.7,.65,t*.8);
    this.center=mid;this.radius=r*1.4;
@@ -304,7 +308,7 @@ class TechniqueVoice{
   if(!this.decoding)this.decoding=(async()=>{
    for(const key of ['blue','red','purple']){
     try{
-     if(!this.buffers[key]){const response=await fetch('gojo-'+key+'.mp3');if(!response.ok)continue;this.buffers[key]={bytes:await response.arrayBuffer()};}
+     if(!this.buffers[key]){const response=await fetch('gojo-'+key+'.mp3?v=5.2');if(!response.ok)continue;this.buffers[key]={bytes:await response.arrayBuffer()};}
      if(this.buffers[key].bytes)this.buffers[key]=await this.context.decodeAudioData(this.buffers[key].bytes.slice(0));
     }catch{delete this.buffers[key];}
    }
@@ -408,8 +412,8 @@ function render(now){
  if(active&&video.readyState>=2){ctx.save();const s=Math.max(W/video.videoWidth,H/video.videoHeight),w=video.videoWidth*s,h=video.videoHeight*s;if(front){ctx.translate(W,0);ctx.scale(-1,1);}ctx.drawImage(video,(W-w)/2,(H-h)/2,w,h);ctx.restore();ctx.fillStyle='rgba(11,4,25,.10)';ctx.fillRect(0,0,W,H);}else background(now);
  ctx.restore();
  vfx.drawAftermath(ctx,now,W,H,quiet);
- if(!active&&!demo){const x=W*(W<650?.76:.7),y=H*.4,r=W<650?23:42;vfx.orb(ctx,x-25,y-32,r*.7,'#328aff',t,quiet);orb(x+25,y+32,r*.7,colors.red,-t);return;}
- let a,b,r=Math.min(W,H)*.04;
+ if(!active&&!demo){const x=W*(W<650?.76:.7),y=H*.4,r=W<650?13:24;vfx.orb(ctx,x-25,y-32,r*.7,'#328aff',t,quiet);vfx.orb(ctx,x+25,y+32,r*.7,'#ff284c',-t,quiet);return;}
+ let a,b,r=Math.min(W,H)*.023;
  if(demo){
   const cycle=(now-t0)%23000,base=now-cycle;
   a={x:W*.39,y:H*.51};b={x:W*.61,y:H*.51};vfx.aim={x:.38,y:-.92};
@@ -426,7 +430,7 @@ function render(now){
   if(points){
    const k=1-Math.exp(-dt*19);
    drawPoints=points.map((p,i)=>drawPoints?{x:drawPoints[i].x+(p.x-drawPoints[i].x)*k,y:drawPoints[i].y+(p.y-drawPoints[i].y)*k}:p);
-   vfx.aim=shotDirection(drawPoints,handSide,front);a=drawPoints[8];b=drawPoints[12];r=Math.max(13,Math.min(32,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.18));
+   vfx.aim=shotDirection(drawPoints,handSide,front);a=drawPoints[8];b=drawPoints[12];r=Math.max(7,Math.min(18,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.10));
   }else if(['fusing','purple','charging','shot'].includes(phase)){a=vfx.a||{x:W*.47,y:H*.52};b=vfx.b||{x:W*.53,y:H*.52};r=vfx.radius/1.4||20;}
   else return;
  }

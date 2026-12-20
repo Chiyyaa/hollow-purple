@@ -16,7 +16,7 @@ class TechniqueVFX{
   if(state==='shot'){
    const start={...this.center},aim=this.aim||{x:0,y:-1},distance=Math.min(W,H)*1.1;
    this.shot={at:now,start,end:{x:Math.max(W*.08,Math.min(W*.92,start.x+aim.x*distance)),y:Math.max(H*.1,Math.min(H*.88,start.y+aim.y*distance))},r:this.radius||r};
-   this.aftermath.push({at:now,start:{...start},end:{...this.shot.end},r:this.shot.r,W,H,seed:now*.001});
+   this.aftermath.push({at:now,start:{...start},end:{...this.shot.end},r:Math.max(this.shot.r,Math.min(W,H)*.04),W,H,seed:now*.001});
    if(this.aftermath.length>3)this.aftermath.shift();
    this.burst(start.x,start.y,60,'#bd68ff',300,now);
   }
@@ -66,7 +66,7 @@ class TechniqueVFX{
   if(state==='dual'){
    this.orb(ctx,a.x,a.y-8,r,'#328aff',t,quiet);this.orb(ctx,b.x,b.y-8,r,'#ff284c',t,quiet);
    const tension=Math.max(0,1-Math.hypot(a.x-b.x,a.y-b.y)/(r*9));
-   if(tension>.1){this.arc(ctx,a,b,'#c98cff',t,tension*.9);this.glow(ctx,mid.x,mid.y,r*tension*.55,'#b35bff',tension);}
+   if(tension>.1){this.glow(ctx,mid.x,mid.y,r*tension*.55,'#b35bff',tension);}
   }
   if(state==='fusing'){
    const f=this.fusion,u=Math.min(1,(now-f.at)/1000),ease=u*u*(3-2*u),spin=u*u*Math.PI*4;
@@ -75,7 +75,7 @@ class TechniqueVFX{
    const pa={x:x+Math.cos(spin+angle)*gap,y:y+Math.sin(spin+angle)*gap*.6};
    const pb={x:x-Math.cos(spin+angle)*gap,y:y-Math.sin(spin+angle)*gap*.6};
    for(let k=6;k>0;k--){const lag=spin+angle-k*.1,fade=(1-k/7)*(1-u)*.25;this.glow(ctx,x+Math.cos(lag)*gap,y+Math.sin(lag)*gap*.6,r*.45,'#328aff',fade);this.glow(ctx,x-Math.cos(lag)*gap,y-Math.sin(lag)*gap*.6,r*.45,'#ff284c',fade);}
-   this.orb(ctx,pa.x,pa.y,r*(1-u*.7),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-u*.7),'#ff284c',-t,quiet);this.arc(ctx,pa,pb,'#f2bdff',t,.8);
+   this.orb(ctx,pa.x,pa.y,r*(1-u*.7),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-u*.7),'#ff284c',-t,quiet);
    this.glow(ctx,x,y,r*(.25+ease*1.1),'#b45bff',ease);
    this.ring(ctx,x,y,r*(5-3.6*ease),'#dca9ff',Math.sin(u*Math.PI)*.7,.65,t*.8);
    this.center=mid;this.radius=r*1.4;

@@ -13,7 +13,7 @@ class TechniqueVoice{
   if(!this.decoding)this.decoding=(async()=>{
    for(const key of ['blue','red','purple']){
     try{
-     if(!this.buffers[key]){const response=await fetch('gojo-'+key+'.mp3');if(!response.ok)continue;this.buffers[key]={bytes:await response.arrayBuffer()};}
+     if(!this.buffers[key]){const response=await fetch('gojo-'+key+'.mp3?v=5.2');if(!response.ok)continue;this.buffers[key]={bytes:await response.arrayBuffer()};}
      if(this.buffers[key].bytes)this.buffers[key]=await this.context.decodeAudioData(this.buffers[key].bytes.slice(0));
     }catch{delete this.buffers[key];}
    }
