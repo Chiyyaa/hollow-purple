@@ -58,11 +58,11 @@ const peak=calls.at(-1);assert.equal(peak.color,'#624aff');
 energy.draw(ctx,'purple',1570,a,b,10,390,844);
 assert.ok(peak.r>calls.at(-1).r && peak.x===calls.at(-1).x && peak.y===calls.at(-1).y);
 energy.draw(ctx,'charging',2600,a,b,10,390,844,false,1600);
-assert.ok(lights.filter(l=>l.color==='#ffffff').length===2);
-assert.ok(lights.at(-1).alpha>lights.find(l=>l.color==='#b736ff').alpha);
+assert.ok(lights.at(-1).color==='#c2bbff');
+assert.ok(lights.at(-1).alpha>lights.find(l=>l.color==='#563aff').alpha);
 energy.draw(ctx,'charging',2600,a,b,10,390,844,true,1600);
 assert.ok(lights.at(-1).alpha<1);
-console.log('PASS: anchored pulse, white charge and gentle mode.');
+console.log('PASS: anchored pulse, indigo charge and gentle mode.');
 
 energy.draw(ctx,'shot',2700,a,b,10,390,844);
 assert.equal(energy.shot.white,1);
@@ -71,3 +71,14 @@ for(const ms of [0,100,250,500,800,1000]){
  assert.equal(calls.at(-1).color,peak.color,'Flight matches fused hue at '+ms+'ms');
 }
 console.log('PASS: blue-violet continuity from charge to impact.');
+
+assert.ok(near.r>390*.024);
+const before=samples;
+energy.wake(ctx,energy.shot,.55,false);
+assert.ok(samples-before>=16);
+const after=samples,nLights=lights.length;
+energy.tint=()=>assert.fail('Unexpected colour on shockwave');
+energy.drawAftermath(ctx,4300,390,844);
+assert.ok(samples>after);
+assert.equal(lights.length,nLights);
+console.log('PASS: enlarged launch, displaced wake and untinted shockwave.');
