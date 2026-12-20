@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),canvas=$('fx'),ctx=canvas.getContext('2d',{alpha:false}),video=$('camera'),music=$('music');
-const machine=new Technique(),vfx=new TechniqueVFX(),voice=new TechniqueVoice();
-let handSide="Right",drawPoints=null,frameAt=0,pendingVideo=null,mixJob=null;
+const machine=new Technique(),vfx=new TechniqueVFX(),voice=new TechniqueVoice(),handFilter=new HandSmoother();
+let handSide="Right",sideCandidate="",sideFrames=0,detectCost=0,orbRadius=0,drawPoints=null,frameAt=0,pendingVideo=null,mixJob=null;
 let W=innerWidth,H=innerHeight,dpr=1,stream=null,tracker=null,active=false,demo=false,front=false,busy=false,lastVideo=-1,lastDetect=0,seen=0,points=null,phase='idle',t0=0,quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let audioURL=null,musicOn=false,audioContext=null,audioDest=null,audioSource=null,recorder=null,chunks=[],capture=null;
 music.volume=.65;
@@ -33,21 +33,20 @@ async function openCamera(){
   if(id!==requestId){cameraStream.getTracks().forEach(t=>t.stop());return;}
   stream=cameraStream;video.srcObject=stream;await video.play();await loadTracker();
   if(id!==requestId){stopStream();return;}
-  active=true;points=null;drawPoints=null;seen=0;lastVideo=-1;machine.reset();setPhase('idle');showLive();setStatus('尋找手掌…');
+  active=true;points=null;drawPoints=null;handFilter.reset();orbRadius=0;sideFrames=0;seen=0;lastVideo=-1;machine.reset();setPhase('idle');showLive();setStatus('尋找手掌…');
  }catch(e){stopStream();active=false;setStatus('鏡頭尚未啟動');toast(e.name==='NotAllowedError'?'鏡頭權限尚未開啟。請在網址列允許相機，再試一次。':e.name==='NotFoundError'?'找不到鏡頭，可以先體驗特效。':e.name==='NotReadableError'?'鏡頭正被其他程式使用，關閉後再試。':'啟動失敗：請確認網路可載入手勢模型，再按開啟鏡頭。');$('intro').hidden=false;$('liveInfo').hidden=true;}
  finally{busy=false;$('start').disabled=false;$('start').innerHTML='開啟鏡頭 <span>啟動術式</span>';}
 }
 function stopStream(){stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;}
-function reset(){requestId++;voice.stop();if(recorder?.state==='recording')recorder.stop();stopStream();active=false;demo=false;points=null;machine.reset();vfx.clear();drawPoints=null;setPhase('idle');$('mode').textContent='INTERACTIVE CAMERA';$('intro').hidden=false;$('liveInfo').hidden=true;['flip','record','restart','stop'].forEach(x=>$(x).hidden=true);setStatus('等待啟動');music.pause();}
+function reset(){requestId++;voice.stop();if(recorder?.state==='recording')recorder.stop();stopStream();active=false;demo=false;points=null;machine.reset();vfx.clear();drawPoints=null;handFilter.reset();orbRadius=0;sideFrames=0;setPhase('idle');$('mode').textContent='INTERACTIVE CAMERA';$('intro').hidden=false;$('liveInfo').hidden=true;['flip','record','restart','stop'].forEach(x=>$(x).hidden=true);setStatus('等待啟動');music.pause();}
 function startDemo(){reset();voice.unlock().then(()=>{if(demo)voice.cue('blue');}).catch(()=>{});voice.round();demo=true;t0=performance.now();showLive();$('flip').hidden=true;setStatus('手勢效果示範',true);}
 function mapped(p){const scale=Math.max(W/video.videoWidth,H/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;return {x:(front?1-p.x:p.x)*vw+(W-vw)/2,y:p.y*vh+(H-vh)/2};}
-function smooth(p){return p.map((v,i)=>points?{x:points[i].x+(v.x-points[i].x)*.62,y:points[i].y+(v.y-points[i].y)*.62}:v);}
 function detection(now){
- if(!active||video.readyState<2||video.currentTime===lastVideo||now-lastDetect<55)return;
+ if(!active||video.readyState<2||video.currentTime===lastVideo||now-lastDetect<Math.max(33,Math.min(66,detectCost*1.25)))return;
  lastVideo=video.currentTime;lastDetect=now;
- try{const result=tracker.detectForVideo(video,now);
-  if(result.landmarks.length){const hand=result.landmarks[0];handSide=result.handedness?.[0]?.[0]?.categoryName||'Right';points=hand.map(mapped);seen=now;const state=machine.update(analyse(hand),now);setPhase(state);setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=labels[state][1];}
-  else if(now-seen>450){points=null;machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
+ try{const started=performance.now(),result=tracker.detectForVideo(video,now);detectCost=detectCost*.75+(performance.now()-started)*.25;
+  if(result.landmarks.length){const hand=result.landmarks[0];const detectedSide=result.handedness?.[0]?.[0]?.categoryName||handSide;if(detectedSide===sideCandidate)sideFrames++;else{sideCandidate=detectedSide;sideFrames=1;}if(!seen||sideFrames>=3)handSide=detectedSide;points=handFilter.update(hand.map(mapped),now);seen=now;const state=machine.update(analyse(hand),now);setPhase(state);setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=labels[state][1];}
+  else if(now-seen>220){points=null;drawPoints=null;handFilter.reset();machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
  }catch{active=false;stopStream();toast('手勢辨識暫停，請重新啟動鏡頭。');reset();}
 }
 function rgba(c,a){return 'rgba('+c.join(',')+','+Math.max(0,Math.min(1,a))+')';}
@@ -93,10 +92,10 @@ function render(now){
  }else{
   if(['fusing','shot'].includes(machine.state))setPhase(machine.update(machine.candidate,now));
   if(points){
-   const k=1-Math.exp(-dt*19);
-   drawPoints=points.map((p,i)=>drawPoints?{x:drawPoints[i].x+(p.x-drawPoints[i].x)*k,y:drawPoints[i].y+(p.y-drawPoints[i].y)*k}:p);
-   vfx.aim=shotDirection(drawPoints,handSide,front);a=drawPoints[8];b=drawPoints[12];r=Math.max(7,Math.min(18,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.10));
-  }else if(['fusing','purple','charging','shot'].includes(phase)){a=vfx.a||{x:W*.47,y:H*.52};b=vfx.b||{x:W*.53,y:H*.52};r=vfx.radius/1.4||20;}
+   const k=1-Math.exp(-dt*45),target=handFilter.sample(now)||points;
+   drawPoints=target.map((p,i)=>drawPoints?{x:drawPoints[i].x+(p.x-drawPoints[i].x)*k,y:drawPoints[i].y+(p.y-drawPoints[i].y)*k}:p);
+   vfx.aim=shotDirection(drawPoints,handSide,front);a=drawPoints[8];b=drawPoints[12];const desired=Math.max(7,Math.min(18,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.10));orbRadius=orbRadius?orbRadius+(desired-orbRadius)*(1-Math.exp(-dt*12)):desired;r=orbRadius;
+  }else if(['fusing','purple','charging','shot'].includes(phase)){a=vfx.a||{x:W*.47,y:H*.52};b=vfx.b||{x:W*.53,y:H*.52};r=orbRadius||Math.min(W,H)*.023;}
   else return;
  }
  vfx.draw(ctx,phase,now,a,b,r,W,H,quiet,machine.chargeAt);
@@ -108,7 +107,8 @@ requestAnimationFrame(render);
 
 
 $('sound').onclick=()=>$('options').showModal();
-$('musicFile').onchange=event=>{const file=event.target.files[0];if(!file)return;music.pause();if(audioURL)URL.revokeObjectURL(audioURL);audioURL=URL.createObjectURL(file);music.src=audioURL;music.volume=Number($('volume').value);$('audioName').textContent='下載時可加入：'+file.name;};
+function loadMusicFile(event){const file=event.target.files[0];if(!file)return;music.pause();if(audioURL)URL.revokeObjectURL(audioURL);audioURL=URL.createObjectURL(file);music.src=audioURL;music.volume=Number($('volume').value);$('audioName').textContent='其他配樂：'+file.name+'；yuki 仍可在匯出時選用。';$('exportCustom').disabled=false;$('exportCustom').textContent=file.name;$('exportMusic').value='custom';}
+$('musicFile').onchange=loadMusicFile;$('exportMusicFile').onchange=loadMusicFile;
 music.onerror=()=>toast('音軌無法讀取，請選擇 MP4、MP3 或 M4A；仍可下載無音樂影片。');
 $('volume').oninput=e=>music.volume=Number(e.target.value);$('lowFlash').checked=quiet;$('lowFlash').onchange=e=>quiet=e.target.checked;
 $('help').onclick=()=>$('guide').showModal();$('settings').onclick=()=>$('options').showModal();document.querySelectorAll('dialog .close').forEach(el=>el.onclick=()=>el.closest('dialog').close());
@@ -135,7 +135,7 @@ async function record(){
 }
 async function mixMusic(){
  if(!pendingVideo||mixJob)return;
- const original=pendingVideo,job={cancelled:false};mixJob=job;$('downloadMusic').disabled=true;
+ const original=pendingVideo,job={cancelled:false},custom=$('exportMusic').value==='custom',trackName=custom?'所選配樂':'yuki 配樂';if(custom&&!audioURL){toast('請先選擇配樂檔案。');return;}music.pause();music.src=custom?audioURL:'yuki.m4a?v=5.3';music.load();mixJob=job;$('downloadMusic').disabled=true;$('exportMusic').disabled=true;$('exportMusicFile').disabled=true;
  const clip=document.createElement('video'),mixCanvas=document.createElement('canvas');clip.muted=false;clip.volume=1;clip.playsInline=true;const url=URL.createObjectURL(original);clip.src=url;
  let exportStream=null,encoder=null,raf=0;
  try{
@@ -152,9 +152,9 @@ async function mixMusic(){
   const draw=()=>{if(job.cancelled){if(encoder.state==='recording')encoder.stop();return;}g.drawImage(clip,0,0);const duration=Number.isFinite(clip.duration)?clip.duration:0;$('exportProgress').textContent='正在加入配樂 '+(duration?Math.min(99,Math.round(clip.currentTime/duration*100))+'%':'…')+'（需與影片約等長時間）';raf=requestAnimationFrame(draw);};
   clip.onended=()=>{cancelAnimationFrame(raf);if(encoder.state==='recording')encoder.stop();};
   music.currentTime=0;music.volume=Number($('volume').value);await music.play();encoder.start(500);await clip.play();draw();const mixed=await complete;
-  if(!job.cancelled){saveBlob(mixed);$('exportDialog').close();pendingVideo=null;toast('已下載加入 yuki 音樂的影片。');}
+  if(!job.cancelled){saveBlob(mixed);$('exportDialog').close();pendingVideo=null;toast('已下載加入'+trackName+'的影片。');}
  }catch{if(!job.cancelled){$('exportProgress').textContent='此瀏覽器無法合成音樂，請下載無音樂影片，或更換音訊再試。';toast('配樂合成失敗，原錄影仍保留。');}}
- finally{cancelAnimationFrame(raf);clip.pause();music.pause();if(encoder?.state==='recording')encoder.stop();exportStream?.getTracks().forEach(t=>t.stop());URL.revokeObjectURL(url);mixJob=null;$('downloadMusic').disabled=false;}
+ finally{cancelAnimationFrame(raf);clip.pause();music.pause();if(encoder?.state==='recording')encoder.stop();exportStream?.getTracks().forEach(t=>t.stop());URL.revokeObjectURL(url);mixJob=null;$('downloadMusic').disabled=false;$('exportMusic').disabled=false;$('exportMusicFile').disabled=false;}
 }
 $('record').onclick=record;
 $('downloadSilent').onclick=()=>{if(mixJob)mixJob.cancelled=true;if(pendingVideo)saveBlob(pendingVideo);pendingVideo=null;$('exportDialog').close();};

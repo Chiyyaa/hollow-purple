@@ -1,5 +1,5 @@
 class TechniqueVoice{
- constructor(){this.enabled=true;this.volume=.85;this.context=null;this.bus=null;this.out=null;this.buffers={};this.names={blue:'五條悟：術式順轉・蒼',red:'五條悟：術式反轉・赫',purple:'五條悟：虛式・茈'};this.played=new Set();this.sources=[];this.nextAt=0;this.db=null;this.loadPromise=this.load();}
+ constructor(){this.enabled=true;this.volume=.85;this.context=null;this.bus=null;this.out=null;this.buffers={};this.names={blue:'你提供的順轉.mp4',red:'你提供的逆轉.mp4',purple:'五條悟：虛式・茈'};this.played=new Set();this.sources=[];this.nextAt=0;this.db=null;this.loadPromise=this.load();}
  async load(){
   if(!window.indexedDB)return;
   try{this.db=await new Promise((resolve,reject)=>{const q=indexedDB.open('limitless-voices',1);q.onupgradeneeded=()=>q.result.createObjectStore('clips');q.onsuccess=()=>resolve(q.result);q.onerror=reject;});
@@ -13,7 +13,7 @@ class TechniqueVoice{
   if(!this.decoding)this.decoding=(async()=>{
    for(const key of ['blue','red','purple']){
     try{
-     if(!this.buffers[key]){const response=await fetch('gojo-'+key+'.mp3?v=5.2');if(!response.ok)continue;this.buffers[key]={bytes:await response.arrayBuffer()};}
+     if(!this.buffers[key]){const sources={blue:'gojo-blue.mp4',red:'gojo-red.mp4',purple:'gojo-purple.mp3'};const response=await fetch(sources[key]+'?v=5.3');if(!response.ok)continue;this.buffers[key]={bytes:await response.arrayBuffer()};}
      if(this.buffers[key].bytes)this.buffers[key]=await this.context.decodeAudioData(this.buffers[key].bytes.slice(0));
     }catch{delete this.buffers[key];}
    }

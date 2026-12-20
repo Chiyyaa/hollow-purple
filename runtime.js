@@ -59,6 +59,32 @@ class Technique{
  }
 }
 
+// Speed-adaptive filtering: steady fingertips suppress jitter; fast motion follows quickly.
+class HandSmoother{
+ constructor(){this.reset();}
+ reset(){this.last=0;this.raw=null;this.points=null;this.velocity=null;}
+ update(raw,now){
+  if(!this.points||now-this.last>220){this.last=now;this.raw=raw.map(p=>({...p}));this.points=raw.map(p=>({...p}));this.velocity=raw.map(()=>({x:0,y:0}));return this.points;}
+  const dt=Math.max(.008,Math.min(.1,(now-this.last)/1000)),alpha=cutoff=>1/(1+1/(2*Math.PI*cutoff*dt));
+  const da=alpha(4);
+  this.points=raw.map((p,i)=>{
+   const v=this.velocity[i],previous=this.raw[i],q=this.points[i];
+   v.x+=((p.x-previous.x)/dt-v.x)*da;v.y+=((p.y-previous.y)/dt-v.y)*da;
+   const a=alpha(3+.018*Math.hypot(v.x,v.y));
+   return {x:q.x+(p.x-q.x)*a,y:q.y+(p.y-q.y)*a};
+  });
+  this.raw=raw.map(p=>({...p}));this.last=now;return this.points;
+ }
+ sample(now){
+  if(!this.points)return null;
+  const horizon=Math.max(0,Math.min(.035,(now-this.last)/1000))*.65;
+  return this.points.map((p,i)=>{
+   const v=this.velocity[i],speed=Math.hypot(v.x,v.y),limit=speed?Math.min(1,16/(speed*horizon||1)):1;
+   return {x:p.x+v.x*horizon*limit,y:p.y+v.y*horizon*limit};
+  });
+ }
+}
+
 class TechniqueVFX{
  constructor(){this.phase='idle';this.particles=[];this.last=0;this.center={x:0,y:0};this.radius=20;this.shot=null;this.fusion=null;this.sprites={};this.aftermath=[];}
  clear(){this.particles=[];this.phase='idle';this.shot=null;this.fusion=null;this.aftermath=[];}
@@ -76,7 +102,7 @@ class TechniqueVFX{
   if(state==='fusing'){this.fusion={at:now,a:this.a||a,b:this.b||b};}
   if(state==='shot'){
    const start={...this.center},aim=this.aim||{x:0,y:-1},distance=Math.min(W,H)*1.1;
-   this.shot={at:now,start,end:{x:Math.max(W*.08,Math.min(W*.92,start.x+aim.x*distance)),y:Math.max(H*.1,Math.min(H*.88,start.y+aim.y*distance))},r:this.radius||r};
+   this.shot={at:now,start,end:{x:Math.max(W*.08,Math.min(W*.92,start.x+aim.x*distance)),y:Math.max(H*.1,Math.min(H*.88,start.y+aim.y*distance))},r:Math.max(this.radius||r,r*1.1)};
    this.aftermath.push({at:now,start:{...start},end:{...this.shot.end},r:Math.max(this.shot.r,Math.min(W,H)*.04),W,H,seed:now*.001});
    if(this.aftermath.length>3)this.aftermath.shift();
    this.burst(start.x,start.y,60,'#bd68ff',300,now);
@@ -115,12 +141,46 @@ class TechniqueVFX{
   for(let k=0;k<count;k++){const a=k/count*Math.PI*2+t*.22,rr=r*(2.5+Math.sin(t*4+k)*.8+charge);this.arc(ctx,{x:x+Math.cos(a)*r*.8,y:y+Math.sin(a)*r*.8},{x:x+Math.cos(a)*rr,y:y+Math.sin(a)*rr},k%2?'#b17dff':'#f2b5ff',t+k,.25+charge*.3);}
   ctx.restore();
  }
+ distortScene(ctx,now,x,y,r,W,H,power,quiet){
+  if(!ctx.canvas||power<=0)return;
+  // Sample the actual camera composite, not a painted aura; reuse the small buffers.
+  const R=Math.min(Math.min(W,H)*.48,Math.max(r*11,Math.min(W,H)*.36)),pad=24,N=Math.ceil((R+pad)*2),center=N/2;
+  if(!this.lens){this.lens=document.createElement('canvas');this.warp=document.createElement('canvas');}
+  if(this.lens.width!==N){this.lens.width=this.lens.height=this.warp.width=this.warp.height=N;}
+  const original=this.lens.getContext('2d'),warped=this.warp.getContext('2d'),sx=ctx.canvas.width/W,sy=ctx.canvas.height/H;
+  original.clearRect(0,0,N,N);original.drawImage(ctx.canvas,(x-center)*sx,(y-center)*sy,N*sx,N*sy,0,0,N,N);
+  warped.clearRect(0,0,N,N);warped.globalCompositeOperation='source-over';
+  const step=quiet?4:3,t=now/1000,amount=quiet?.4:1;
+  for(let row=Math.floor(pad);row<N-pad;row+=step){
+   const dy=row-center,u=dy/R;if(Math.abs(u)>=1)continue;
+   const chord=Math.sqrt(Math.max(0,R*R-dy*dy)),envelope=(1-u*u)**2;
+   const pull=(.14+Math.sin(t*2.1-u*6)*.035)*envelope*power*amount;
+   const shift=Math.sin(u*7-t*1.8)*5*envelope*power*amount;
+   const sourceY=center+dy*(1-pull*.65),sourceX=center-chord*(1-pull)+shift;
+   warped.drawImage(this.lens,sourceX,sourceY,Math.max(1,chord*2*(1-pull)),step,center-chord,row,chord*2,step+.6);
+  }
+  warped.globalCompositeOperation='destination-in';
+  const feather=warped.createRadialGradient(center,center,0,center,center,R);
+  feather.addColorStop(0,'#ffffffff');feather.addColorStop(.65,'#ffffffff');feather.addColorStop(1,'#ffffff00');
+  warped.fillStyle=feather;warped.fillRect(0,0,N,N);warped.globalCompositeOperation='source-over';
+  ctx.save();ctx.globalAlpha=power;ctx.drawImage(this.warp,x-center,y-center,N,N);ctx.globalAlpha=1;
+  // Tint the visible scene while retaining its texture and lighting.
+  ctx.globalCompositeOperation='color';
+  const tint=ctx.createRadialGradient(x,y,0,x,y,R*1.8);
+  tint.addColorStop(0,'rgba(184,51,238,'+power*.74+')');tint.addColorStop(.48,'rgba(174,46,227,'+power*.55+')');tint.addColorStop(1,'rgba(156,40,218,0)');
+  ctx.fillStyle=tint;ctx.fillRect(x-R*1.8,y-R*1.8,R*3.6,R*3.6);
+  ctx.globalCompositeOperation='soft-light';
+  const light=ctx.createRadialGradient(x,y,0,x,y,R*1.3);
+  light.addColorStop(0,'rgba(218,127,255,'+power*.4+')');light.addColorStop(1,'rgba(148,49,216,0)');ctx.fillStyle=light;ctx.fillRect(x-R*1.3,y-R*1.3,R*2.6,R*2.6);ctx.restore();
+ }
  draw(ctx,state,now,a,b,r,W,H,quiet=false,chargeAt=0){
   const dt=Math.min(.05,Math.max(0,(now-this.last)/1000||.016));this.last=now;
   if(state==='shot'&&this.phase!=='shot'&&ctx.canvas){
    const scene=document.createElement('canvas');scene.width=ctx.canvas.width;scene.height=ctx.canvas.height;scene.getContext('2d').drawImage(ctx.canvas,0,0);this.scene=scene;
   }
   this.enter(state,now,a,b,r,W,H);const t=now/1000,mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2-12};
+  const fusionPower=state==='fusing'?Math.min(1,(now-this.fusion.at)/1000):1;
+  if(['fusing','purple','charging'].includes(state))this.distortScene(ctx,now,mid.x,mid.y-(state==='charging'?r*1.5:0),r,W,H,fusionPower,quiet);
   if(state==='shot'&&this.aftermath.length&&!this.aftermath.at(-1).scene)this.aftermath.at(-1).scene=this.scene;
   if(state==='blue')this.orb(ctx,a.x,a.y-8,r,'#328aff',t,quiet);
   if(state==='red')this.orb(ctx,b.x,b.y-8,r,'#ff284c',t,quiet);
@@ -137,21 +197,19 @@ class TechniqueVFX{
    const pb={x:x-Math.cos(spin+angle)*gap,y:y-Math.sin(spin+angle)*gap*.6};
    for(let k=6;k>0;k--){const lag=spin+angle-k*.1,fade=(1-k/7)*(1-u)*.25;this.glow(ctx,x+Math.cos(lag)*gap,y+Math.sin(lag)*gap*.6,r*.45,'#328aff',fade);this.glow(ctx,x-Math.cos(lag)*gap,y-Math.sin(lag)*gap*.6,r*.45,'#ff284c',fade);}
    this.orb(ctx,pa.x,pa.y,r*(1-u*.7),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-u*.7),'#ff284c',-t,quiet);
-   this.glow(ctx,x,y,r*(.25+ease*1.1),'#b45bff',ease);
+   this.glow(ctx,x,y,r*(.25+ease*.4),'#b45bff',ease);
    this.ring(ctx,x,y,r*(5-3.6*ease),'#dca9ff',Math.sin(u*Math.PI)*.7,.65,t*.8);
-   this.center=mid;this.radius=r*1.4;
+   this.center=mid;this.radius=r*.65;
   }
   if(state==='purple'||state==='charging'){
    const charge=state==='charging'?Math.min(1,(now-chargeAt)/950):0;
-   const size=r*(1.45-charge*.45)*(1+Math.sin(t*(5+charge*9))*.045);
+   const size=r*(.65-charge*.12)*(1+Math.sin(t*(5+charge*9))*.035);
    // Hover above the closed fingertips; keep the compressed core visible.
    const x=mid.x,y=mid.y-(state==='charging'?r*1.5:0);this.center={x,y};this.radius=size;
-   const g=ctx.createRadialGradient(x,y,1,x,y,H*.65);g.addColorStop(0,'#9b42ff25');g.addColorStop(1,'#9b42ff00');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-   this.castingHalo(ctx,x,y,size,t,charge,W,H,quiet);
-   this.corona(ctx,x,y,size,t,charge,quiet);
-   for(let k=0;k<(quiet?12:36);k++){const u=(t*.65+k/36)%1,angle=k*2.399-t*.5,rr=r*(2+(1-u)*8);this.glow(ctx,x+Math.cos(angle)*rr,y+Math.sin(angle)*rr,.5+u*.8,'#dca4ff',u*.7);}
-   this.ring(ctx,x,y,r*(2.5+charge*1.2),'#c48dff',.5,.35,t);
-   if(charge>.1)this.ring(ctx,x,y,r*(4.3-charge*1.6),'#f4d6ff',charge*.6,.55,-t*.8);
+   if(state==='charging')this.castingHalo(ctx,x,y,size,t,charge,W,H,quiet);
+   this.orb(ctx,x,y,size,'#b867ff',t,quiet);
+   this.glow(ctx,x,y,size*.65,'#e3a5ff',.9);
+   for(let k=0;k<(quiet?4:12);k++){const u=(t*.65+k/12)%1,angle=k*2.399-t*.5,rr=r*(1+(1-u)*5);this.glow(ctx,x+Math.cos(angle)*rr,y+Math.sin(angle)*rr,.4+u*.5,'#dca4ff',u*.4);}
   }
   if(state==='shot'&&this.shot)this.projectile(ctx,now,W,H,quiet);
   ctx.save();ctx.globalCompositeOperation='lighter';
@@ -294,7 +352,7 @@ class TechniqueVFX{
 }
 
 class TechniqueVoice{
- constructor(){this.enabled=true;this.volume=.85;this.context=null;this.bus=null;this.out=null;this.buffers={};this.names={blue:'五條悟：術式順轉・蒼',red:'五條悟：術式反轉・赫',purple:'五條悟：虛式・茈'};this.played=new Set();this.sources=[];this.nextAt=0;this.db=null;this.loadPromise=this.load();}
+ constructor(){this.enabled=true;this.volume=.85;this.context=null;this.bus=null;this.out=null;this.buffers={};this.names={blue:'你提供的順轉.mp4',red:'你提供的逆轉.mp4',purple:'五條悟：虛式・茈'};this.played=new Set();this.sources=[];this.nextAt=0;this.db=null;this.loadPromise=this.load();}
  async load(){
   if(!window.indexedDB)return;
   try{this.db=await new Promise((resolve,reject)=>{const q=indexedDB.open('limitless-voices',1);q.onupgradeneeded=()=>q.result.createObjectStore('clips');q.onsuccess=()=>resolve(q.result);q.onerror=reject;});
@@ -308,7 +366,7 @@ class TechniqueVoice{
   if(!this.decoding)this.decoding=(async()=>{
    for(const key of ['blue','red','purple']){
     try{
-     if(!this.buffers[key]){const response=await fetch('gojo-'+key+'.mp3?v=5.2');if(!response.ok)continue;this.buffers[key]={bytes:await response.arrayBuffer()};}
+     if(!this.buffers[key]){const sources={blue:'gojo-blue.mp4',red:'gojo-red.mp4',purple:'gojo-purple.mp3'};const response=await fetch(sources[key]+'?v=5.3');if(!response.ok)continue;this.buffers[key]={bytes:await response.arrayBuffer()};}
      if(this.buffers[key].bytes)this.buffers[key]=await this.context.decodeAudioData(this.buffers[key].bytes.slice(0));
     }catch{delete this.buffers[key];}
    }
@@ -334,8 +392,8 @@ class TechniqueVoice{
 }
 
 const $=id=>document.getElementById(id),canvas=$('fx'),ctx=canvas.getContext('2d',{alpha:false}),video=$('camera'),music=$('music');
-const machine=new Technique(),vfx=new TechniqueVFX(),voice=new TechniqueVoice();
-let handSide="Right",drawPoints=null,frameAt=0,pendingVideo=null,mixJob=null;
+const machine=new Technique(),vfx=new TechniqueVFX(),voice=new TechniqueVoice(),handFilter=new HandSmoother();
+let handSide="Right",sideCandidate="",sideFrames=0,detectCost=0,orbRadius=0,drawPoints=null,frameAt=0,pendingVideo=null,mixJob=null;
 let W=innerWidth,H=innerHeight,dpr=1,stream=null,tracker=null,active=false,demo=false,front=false,busy=false,lastVideo=-1,lastDetect=0,seen=0,points=null,phase='idle',t0=0,quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let audioURL=null,musicOn=false,audioContext=null,audioDest=null,audioSource=null,recorder=null,chunks=[],capture=null;
 music.volume=.65;
@@ -368,21 +426,20 @@ async function openCamera(){
   if(id!==requestId){cameraStream.getTracks().forEach(t=>t.stop());return;}
   stream=cameraStream;video.srcObject=stream;await video.play();await loadTracker();
   if(id!==requestId){stopStream();return;}
-  active=true;points=null;drawPoints=null;seen=0;lastVideo=-1;machine.reset();setPhase('idle');showLive();setStatus('尋找手掌…');
+  active=true;points=null;drawPoints=null;handFilter.reset();orbRadius=0;sideFrames=0;seen=0;lastVideo=-1;machine.reset();setPhase('idle');showLive();setStatus('尋找手掌…');
  }catch(e){stopStream();active=false;setStatus('鏡頭尚未啟動');toast(e.name==='NotAllowedError'?'鏡頭權限尚未開啟。請在網址列允許相機，再試一次。':e.name==='NotFoundError'?'找不到鏡頭，可以先體驗特效。':e.name==='NotReadableError'?'鏡頭正被其他程式使用，關閉後再試。':'啟動失敗：請確認網路可載入手勢模型，再按開啟鏡頭。');$('intro').hidden=false;$('liveInfo').hidden=true;}
  finally{busy=false;$('start').disabled=false;$('start').innerHTML='開啟鏡頭 <span>啟動術式</span>';}
 }
 function stopStream(){stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;}
-function reset(){requestId++;voice.stop();if(recorder?.state==='recording')recorder.stop();stopStream();active=false;demo=false;points=null;machine.reset();vfx.clear();drawPoints=null;setPhase('idle');$('mode').textContent='INTERACTIVE CAMERA';$('intro').hidden=false;$('liveInfo').hidden=true;['flip','record','restart','stop'].forEach(x=>$(x).hidden=true);setStatus('等待啟動');music.pause();}
+function reset(){requestId++;voice.stop();if(recorder?.state==='recording')recorder.stop();stopStream();active=false;demo=false;points=null;machine.reset();vfx.clear();drawPoints=null;handFilter.reset();orbRadius=0;sideFrames=0;setPhase('idle');$('mode').textContent='INTERACTIVE CAMERA';$('intro').hidden=false;$('liveInfo').hidden=true;['flip','record','restart','stop'].forEach(x=>$(x).hidden=true);setStatus('等待啟動');music.pause();}
 function startDemo(){reset();voice.unlock().then(()=>{if(demo)voice.cue('blue');}).catch(()=>{});voice.round();demo=true;t0=performance.now();showLive();$('flip').hidden=true;setStatus('手勢效果示範',true);}
 function mapped(p){const scale=Math.max(W/video.videoWidth,H/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;return {x:(front?1-p.x:p.x)*vw+(W-vw)/2,y:p.y*vh+(H-vh)/2};}
-function smooth(p){return p.map((v,i)=>points?{x:points[i].x+(v.x-points[i].x)*.62,y:points[i].y+(v.y-points[i].y)*.62}:v);}
 function detection(now){
- if(!active||video.readyState<2||video.currentTime===lastVideo||now-lastDetect<55)return;
+ if(!active||video.readyState<2||video.currentTime===lastVideo||now-lastDetect<Math.max(33,Math.min(66,detectCost*1.25)))return;
  lastVideo=video.currentTime;lastDetect=now;
- try{const result=tracker.detectForVideo(video,now);
-  if(result.landmarks.length){const hand=result.landmarks[0];handSide=result.handedness?.[0]?.[0]?.categoryName||'Right';points=hand.map(mapped);seen=now;const state=machine.update(analyse(hand),now);setPhase(state);setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=labels[state][1];}
-  else if(now-seen>450){points=null;machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
+ try{const started=performance.now(),result=tracker.detectForVideo(video,now);detectCost=detectCost*.75+(performance.now()-started)*.25;
+  if(result.landmarks.length){const hand=result.landmarks[0];const detectedSide=result.handedness?.[0]?.[0]?.categoryName||handSide;if(detectedSide===sideCandidate)sideFrames++;else{sideCandidate=detectedSide;sideFrames=1;}if(!seen||sideFrames>=3)handSide=detectedSide;points=handFilter.update(hand.map(mapped),now);seen=now;const state=machine.update(analyse(hand),now);setPhase(state);setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=labels[state][1];}
+  else if(now-seen>220){points=null;drawPoints=null;handFilter.reset();machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
  }catch{active=false;stopStream();toast('手勢辨識暫停，請重新啟動鏡頭。');reset();}
 }
 function rgba(c,a){return 'rgba('+c.join(',')+','+Math.max(0,Math.min(1,a))+')';}
@@ -428,10 +485,10 @@ function render(now){
  }else{
   if(['fusing','shot'].includes(machine.state))setPhase(machine.update(machine.candidate,now));
   if(points){
-   const k=1-Math.exp(-dt*19);
-   drawPoints=points.map((p,i)=>drawPoints?{x:drawPoints[i].x+(p.x-drawPoints[i].x)*k,y:drawPoints[i].y+(p.y-drawPoints[i].y)*k}:p);
-   vfx.aim=shotDirection(drawPoints,handSide,front);a=drawPoints[8];b=drawPoints[12];r=Math.max(7,Math.min(18,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.10));
-  }else if(['fusing','purple','charging','shot'].includes(phase)){a=vfx.a||{x:W*.47,y:H*.52};b=vfx.b||{x:W*.53,y:H*.52};r=vfx.radius/1.4||20;}
+   const k=1-Math.exp(-dt*45),target=handFilter.sample(now)||points;
+   drawPoints=target.map((p,i)=>drawPoints?{x:drawPoints[i].x+(p.x-drawPoints[i].x)*k,y:drawPoints[i].y+(p.y-drawPoints[i].y)*k}:p);
+   vfx.aim=shotDirection(drawPoints,handSide,front);a=drawPoints[8];b=drawPoints[12];const desired=Math.max(7,Math.min(18,Math.hypot(drawPoints[0].x-drawPoints[9].x,drawPoints[0].y-drawPoints[9].y)*.10));orbRadius=orbRadius?orbRadius+(desired-orbRadius)*(1-Math.exp(-dt*12)):desired;r=orbRadius;
+  }else if(['fusing','purple','charging','shot'].includes(phase)){a=vfx.a||{x:W*.47,y:H*.52};b=vfx.b||{x:W*.53,y:H*.52};r=orbRadius||Math.min(W,H)*.023;}
   else return;
  }
  vfx.draw(ctx,phase,now,a,b,r,W,H,quiet,machine.chargeAt);
@@ -443,7 +500,8 @@ requestAnimationFrame(render);
 
 
 $('sound').onclick=()=>$('options').showModal();
-$('musicFile').onchange=event=>{const file=event.target.files[0];if(!file)return;music.pause();if(audioURL)URL.revokeObjectURL(audioURL);audioURL=URL.createObjectURL(file);music.src=audioURL;music.volume=Number($('volume').value);$('audioName').textContent='下載時可加入：'+file.name;};
+function loadMusicFile(event){const file=event.target.files[0];if(!file)return;music.pause();if(audioURL)URL.revokeObjectURL(audioURL);audioURL=URL.createObjectURL(file);music.src=audioURL;music.volume=Number($('volume').value);$('audioName').textContent='其他配樂：'+file.name+'；yuki 仍可在匯出時選用。';$('exportCustom').disabled=false;$('exportCustom').textContent=file.name;$('exportMusic').value='custom';}
+$('musicFile').onchange=loadMusicFile;$('exportMusicFile').onchange=loadMusicFile;
 music.onerror=()=>toast('音軌無法讀取，請選擇 MP4、MP3 或 M4A；仍可下載無音樂影片。');
 $('volume').oninput=e=>music.volume=Number(e.target.value);$('lowFlash').checked=quiet;$('lowFlash').onchange=e=>quiet=e.target.checked;
 $('help').onclick=()=>$('guide').showModal();$('settings').onclick=()=>$('options').showModal();document.querySelectorAll('dialog .close').forEach(el=>el.onclick=()=>el.closest('dialog').close());
@@ -470,7 +528,7 @@ async function record(){
 }
 async function mixMusic(){
  if(!pendingVideo||mixJob)return;
- const original=pendingVideo,job={cancelled:false};mixJob=job;$('downloadMusic').disabled=true;
+ const original=pendingVideo,job={cancelled:false},custom=$('exportMusic').value==='custom',trackName=custom?'所選配樂':'yuki 配樂';if(custom&&!audioURL){toast('請先選擇配樂檔案。');return;}music.pause();music.src=custom?audioURL:'yuki.m4a?v=5.3';music.load();mixJob=job;$('downloadMusic').disabled=true;$('exportMusic').disabled=true;$('exportMusicFile').disabled=true;
  const clip=document.createElement('video'),mixCanvas=document.createElement('canvas');clip.muted=false;clip.volume=1;clip.playsInline=true;const url=URL.createObjectURL(original);clip.src=url;
  let exportStream=null,encoder=null,raf=0;
  try{
@@ -487,9 +545,9 @@ async function mixMusic(){
   const draw=()=>{if(job.cancelled){if(encoder.state==='recording')encoder.stop();return;}g.drawImage(clip,0,0);const duration=Number.isFinite(clip.duration)?clip.duration:0;$('exportProgress').textContent='正在加入配樂 '+(duration?Math.min(99,Math.round(clip.currentTime/duration*100))+'%':'…')+'（需與影片約等長時間）';raf=requestAnimationFrame(draw);};
   clip.onended=()=>{cancelAnimationFrame(raf);if(encoder.state==='recording')encoder.stop();};
   music.currentTime=0;music.volume=Number($('volume').value);await music.play();encoder.start(500);await clip.play();draw();const mixed=await complete;
-  if(!job.cancelled){saveBlob(mixed);$('exportDialog').close();pendingVideo=null;toast('已下載加入 yuki 音樂的影片。');}
+  if(!job.cancelled){saveBlob(mixed);$('exportDialog').close();pendingVideo=null;toast('已下載加入'+trackName+'的影片。');}
  }catch{if(!job.cancelled){$('exportProgress').textContent='此瀏覽器無法合成音樂，請下載無音樂影片，或更換音訊再試。';toast('配樂合成失敗，原錄影仍保留。');}}
- finally{cancelAnimationFrame(raf);clip.pause();music.pause();if(encoder?.state==='recording')encoder.stop();exportStream?.getTracks().forEach(t=>t.stop());URL.revokeObjectURL(url);mixJob=null;$('downloadMusic').disabled=false;}
+ finally{cancelAnimationFrame(raf);clip.pause();music.pause();if(encoder?.state==='recording')encoder.stop();exportStream?.getTracks().forEach(t=>t.stop());URL.revokeObjectURL(url);mixJob=null;$('downloadMusic').disabled=false;$('exportMusic').disabled=false;$('exportMusicFile').disabled=false;}
 }
 $('record').onclick=record;
 $('downloadSilent').onclick=()=>{if(mixJob)mixJob.cancelled=true;if(pendingVideo)saveBlob(pendingVideo);pendingVideo=null;$('exportDialog').close();};

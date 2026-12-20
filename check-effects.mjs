@@ -21,4 +21,14 @@ assert.equal(fx.aftermath.length,1);fx.drawAftermath(ctx,12201,390,844);assert.e
 for(let i=0;i<5;i++){fx.draw(ctx,'idle',11000+i*100,a,b,20,390,844);fx.draw(ctx,'shot',11010+i*100,a,b,20,390,844);}
 assert.equal(fx.aftermath.length,3,'Repeated releases have bounded geometry');
 fx.clear();assert.equal(fx.aftermath.length,0);
+// The small fused core displaces real scene pixels; the large halo belongs to charging.
+const lens=new VFX();let sampled=0,halo=0,core=0;
+ctx.canvas={width:585,height:1266};ctx.drawImage=()=>sampled++;
+lens.orb=(ctx,x,y,r)=>core=r;lens.castingHalo=()=>halo++;
+lens.draw(ctx,'purple',13000,a,b,10,390,844);
+assert.ok(core<7,'Fused purple is smaller than the summoned red/blue spheres');
+assert.ok(sampled>50,'The lens resamples scene pixels across curved scanlines');
+assert.equal(halo,0,'The idle fused core has no large casting halo');
+lens.draw(ctx,'charging',13500,a,b,10,390,844,false,13000);assert.equal(halo,1);
+for(const x of [0,390])for(const y of [0,844])lens.distortScene(ctx,14000,x,y,18,390,844,1,false);
 console.log('PASS: colored blue core, persistent destruction after release, 12-second cleanup, repeated-shot cap and reset.');

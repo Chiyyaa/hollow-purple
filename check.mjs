@@ -51,3 +51,5 @@ separate.update({kind:'merge',gap:.6},200);separate.update({kind:'dual',gap:1.1}
 assert.equal(separate.update({kind:'dual',gap:1.1},600),'dual');
 console.log('PASS: close fingers with depth mismatch and threshold jitter fuse; separated fingers stay dual.');
 
+
+assert.ok(html.includes('exportMusic')&&html.includes('exportCustom')&&html.includes('yuki.m4a'));assert.ok(app.includes("music.src=custom?audioURL:'yuki.m4a?v=5.3'"));

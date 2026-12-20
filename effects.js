@@ -15,7 +15,7 @@ class TechniqueVFX{
   if(state==='fusing'){this.fusion={at:now,a:this.a||a,b:this.b||b};}
   if(state==='shot'){
    const start={...this.center},aim=this.aim||{x:0,y:-1},distance=Math.min(W,H)*1.1;
-   this.shot={at:now,start,end:{x:Math.max(W*.08,Math.min(W*.92,start.x+aim.x*distance)),y:Math.max(H*.1,Math.min(H*.88,start.y+aim.y*distance))},r:this.radius||r};
+   this.shot={at:now,start,end:{x:Math.max(W*.08,Math.min(W*.92,start.x+aim.x*distance)),y:Math.max(H*.1,Math.min(H*.88,start.y+aim.y*distance))},r:Math.max(this.radius||r,r*1.1)};
    this.aftermath.push({at:now,start:{...start},end:{...this.shot.end},r:Math.max(this.shot.r,Math.min(W,H)*.04),W,H,seed:now*.001});
    if(this.aftermath.length>3)this.aftermath.shift();
    this.burst(start.x,start.y,60,'#bd68ff',300,now);
@@ -54,12 +54,46 @@ class TechniqueVFX{
   for(let k=0;k<count;k++){const a=k/count*Math.PI*2+t*.22,rr=r*(2.5+Math.sin(t*4+k)*.8+charge);this.arc(ctx,{x:x+Math.cos(a)*r*.8,y:y+Math.sin(a)*r*.8},{x:x+Math.cos(a)*rr,y:y+Math.sin(a)*rr},k%2?'#b17dff':'#f2b5ff',t+k,.25+charge*.3);}
   ctx.restore();
  }
+ distortScene(ctx,now,x,y,r,W,H,power,quiet){
+  if(!ctx.canvas||power<=0)return;
+  // Sample the actual camera composite, not a painted aura; reuse the small buffers.
+  const R=Math.min(Math.min(W,H)*.48,Math.max(r*11,Math.min(W,H)*.36)),pad=24,N=Math.ceil((R+pad)*2),center=N/2;
+  if(!this.lens){this.lens=document.createElement('canvas');this.warp=document.createElement('canvas');}
+  if(this.lens.width!==N){this.lens.width=this.lens.height=this.warp.width=this.warp.height=N;}
+  const original=this.lens.getContext('2d'),warped=this.warp.getContext('2d'),sx=ctx.canvas.width/W,sy=ctx.canvas.height/H;
+  original.clearRect(0,0,N,N);original.drawImage(ctx.canvas,(x-center)*sx,(y-center)*sy,N*sx,N*sy,0,0,N,N);
+  warped.clearRect(0,0,N,N);warped.globalCompositeOperation='source-over';
+  const step=quiet?4:3,t=now/1000,amount=quiet?.4:1;
+  for(let row=Math.floor(pad);row<N-pad;row+=step){
+   const dy=row-center,u=dy/R;if(Math.abs(u)>=1)continue;
+   const chord=Math.sqrt(Math.max(0,R*R-dy*dy)),envelope=(1-u*u)**2;
+   const pull=(.14+Math.sin(t*2.1-u*6)*.035)*envelope*power*amount;
+   const shift=Math.sin(u*7-t*1.8)*5*envelope*power*amount;
+   const sourceY=center+dy*(1-pull*.65),sourceX=center-chord*(1-pull)+shift;
+   warped.drawImage(this.lens,sourceX,sourceY,Math.max(1,chord*2*(1-pull)),step,center-chord,row,chord*2,step+.6);
+  }
+  warped.globalCompositeOperation='destination-in';
+  const feather=warped.createRadialGradient(center,center,0,center,center,R);
+  feather.addColorStop(0,'#ffffffff');feather.addColorStop(.65,'#ffffffff');feather.addColorStop(1,'#ffffff00');
+  warped.fillStyle=feather;warped.fillRect(0,0,N,N);warped.globalCompositeOperation='source-over';
+  ctx.save();ctx.globalAlpha=power;ctx.drawImage(this.warp,x-center,y-center,N,N);ctx.globalAlpha=1;
+  // Tint the visible scene while retaining its texture and lighting.
+  ctx.globalCompositeOperation='color';
+  const tint=ctx.createRadialGradient(x,y,0,x,y,R*1.8);
+  tint.addColorStop(0,'rgba(184,51,238,'+power*.74+')');tint.addColorStop(.48,'rgba(174,46,227,'+power*.55+')');tint.addColorStop(1,'rgba(156,40,218,0)');
+  ctx.fillStyle=tint;ctx.fillRect(x-R*1.8,y-R*1.8,R*3.6,R*3.6);
+  ctx.globalCompositeOperation='soft-light';
+  const light=ctx.createRadialGradient(x,y,0,x,y,R*1.3);
+  light.addColorStop(0,'rgba(218,127,255,'+power*.4+')');light.addColorStop(1,'rgba(148,49,216,0)');ctx.fillStyle=light;ctx.fillRect(x-R*1.3,y-R*1.3,R*2.6,R*2.6);ctx.restore();
+ }
  draw(ctx,state,now,a,b,r,W,H,quiet=false,chargeAt=0){
   const dt=Math.min(.05,Math.max(0,(now-this.last)/1000||.016));this.last=now;
   if(state==='shot'&&this.phase!=='shot'&&ctx.canvas){
    const scene=document.createElement('canvas');scene.width=ctx.canvas.width;scene.height=ctx.canvas.height;scene.getContext('2d').drawImage(ctx.canvas,0,0);this.scene=scene;
   }
   this.enter(state,now,a,b,r,W,H);const t=now/1000,mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2-12};
+  const fusionPower=state==='fusing'?Math.min(1,(now-this.fusion.at)/1000):1;
+  if(['fusing','purple','charging'].includes(state))this.distortScene(ctx,now,mid.x,mid.y-(state==='charging'?r*1.5:0),r,W,H,fusionPower,quiet);
   if(state==='shot'&&this.aftermath.length&&!this.aftermath.at(-1).scene)this.aftermath.at(-1).scene=this.scene;
   if(state==='blue')this.orb(ctx,a.x,a.y-8,r,'#328aff',t,quiet);
   if(state==='red')this.orb(ctx,b.x,b.y-8,r,'#ff284c',t,quiet);
@@ -76,21 +110,19 @@ class TechniqueVFX{
    const pb={x:x-Math.cos(spin+angle)*gap,y:y-Math.sin(spin+angle)*gap*.6};
    for(let k=6;k>0;k--){const lag=spin+angle-k*.1,fade=(1-k/7)*(1-u)*.25;this.glow(ctx,x+Math.cos(lag)*gap,y+Math.sin(lag)*gap*.6,r*.45,'#328aff',fade);this.glow(ctx,x-Math.cos(lag)*gap,y-Math.sin(lag)*gap*.6,r*.45,'#ff284c',fade);}
    this.orb(ctx,pa.x,pa.y,r*(1-u*.7),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-u*.7),'#ff284c',-t,quiet);
-   this.glow(ctx,x,y,r*(.25+ease*1.1),'#b45bff',ease);
+   this.glow(ctx,x,y,r*(.25+ease*.4),'#b45bff',ease);
    this.ring(ctx,x,y,r*(5-3.6*ease),'#dca9ff',Math.sin(u*Math.PI)*.7,.65,t*.8);
-   this.center=mid;this.radius=r*1.4;
+   this.center=mid;this.radius=r*.65;
   }
   if(state==='purple'||state==='charging'){
    const charge=state==='charging'?Math.min(1,(now-chargeAt)/950):0;
-   const size=r*(1.45-charge*.45)*(1+Math.sin(t*(5+charge*9))*.045);
+   const size=r*(.65-charge*.12)*(1+Math.sin(t*(5+charge*9))*.035);
    // Hover above the closed fingertips; keep the compressed core visible.
    const x=mid.x,y=mid.y-(state==='charging'?r*1.5:0);this.center={x,y};this.radius=size;
-   const g=ctx.createRadialGradient(x,y,1,x,y,H*.65);g.addColorStop(0,'#9b42ff25');g.addColorStop(1,'#9b42ff00');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-   this.castingHalo(ctx,x,y,size,t,charge,W,H,quiet);
-   this.corona(ctx,x,y,size,t,charge,quiet);
-   for(let k=0;k<(quiet?12:36);k++){const u=(t*.65+k/36)%1,angle=k*2.399-t*.5,rr=r*(2+(1-u)*8);this.glow(ctx,x+Math.cos(angle)*rr,y+Math.sin(angle)*rr,.5+u*.8,'#dca4ff',u*.7);}
-   this.ring(ctx,x,y,r*(2.5+charge*1.2),'#c48dff',.5,.35,t);
-   if(charge>.1)this.ring(ctx,x,y,r*(4.3-charge*1.6),'#f4d6ff',charge*.6,.55,-t*.8);
+   if(state==='charging')this.castingHalo(ctx,x,y,size,t,charge,W,H,quiet);
+   this.orb(ctx,x,y,size,'#b867ff',t,quiet);
+   this.glow(ctx,x,y,size*.65,'#e3a5ff',.9);
+   for(let k=0;k<(quiet?4:12);k++){const u=(t*.65+k/12)%1,angle=k*2.399-t*.5,rr=r*(1+(1-u)*5);this.glow(ctx,x+Math.cos(angle)*rr,y+Math.sin(angle)*rr,.4+u*.5,'#dca4ff',u*.4);}
   }
   if(state==='shot'&&this.shot)this.projectile(ctx,now,W,H,quiet);
   ctx.save();ctx.globalCompositeOperation='lighter';
