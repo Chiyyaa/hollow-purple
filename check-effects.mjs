@@ -51,10 +51,10 @@ console.log('PASS: summoned colors, compact fusion, pixel warping, straight laun
 
 const energy=new VFX(),lights=[];
 energy.glow=(ctx,x,y,r,color,alpha)=>lights.push({r,color,alpha});
-energy.orb=(ctx,x,y,r)=>calls.push({x,y,r});
+energy.orb=(ctx,x,y,r,color)=>calls.push({...energy.center,r,color});
 energy.draw(ctx,'purple',1000,a,b,10,390,844);
 energy.draw(ctx,'purple',1190,a,b,10,390,844);
-const peak=calls.at(-1);
+const peak=calls.at(-1);assert.equal(peak.color,'#624aff');
 energy.draw(ctx,'purple',1570,a,b,10,390,844);
 assert.ok(peak.r>calls.at(-1).r && peak.x===calls.at(-1).x && peak.y===calls.at(-1).y);
 energy.draw(ctx,'charging',2600,a,b,10,390,844,false,1600);

@@ -98,10 +98,10 @@ class TechniqueVFX{
  }
  orb(ctx,x,y,r,color,t,quiet=false){
   const rr=Math.max(.1,r*(1+Math.sin(t*4.1)*.025)),blue=color==='#328aff',red=color==='#ff284c';
-  const hue=blue?'#184aff':red?'#ff1025':'#c02aff';
+  const hue=blue?'#184aff':red?'#ff1025':color==='#624aff'?color:'#c02aff';
   ctx.save();ctx.globalCompositeOperation='screen';
   const g=ctx.createRadialGradient(x,y,0,x,y,rr*3.4);
-  g.addColorStop(0,blue?'#d5e7ff':'#fff2ff');g.addColorStop(.15,blue?'#c3d9ff':'#fff2ff');g.addColorStop(.24,blue?'#90b2ff':red?'#ffb1ab':'#efb4ff');g.addColorStop(.38,hue+'ee');g.addColorStop(.55,hue+'a0');g.addColorStop(.76,hue+'32');g.addColorStop(1,hue+'00');ctx.fillStyle=g;ctx.fillRect(x-rr*3.4,y-rr*3.4,rr*6.8,rr*6.8);
+  g.addColorStop(0,blue?'#d5e7ff':'#fff2ff');g.addColorStop(.15,blue?'#c3d9ff':'#fff2ff');g.addColorStop(.24,blue?'#90b2ff':red?'#ffb1ab':color==='#624aff'?'#bfceff':'#efb4ff');g.addColorStop(.38,hue+'ee');g.addColorStop(.55,hue+'a0');g.addColorStop(.76,hue+'32');g.addColorStop(1,hue+'00');ctx.fillStyle=g;ctx.fillRect(x-rr*3.4,y-rr*3.4,rr*6.8,rr*6.8);
   // Uneven, diffuse bloom; no hard sphere shell, orbit or line on red.
   for(let k=0;k<(quiet?2:5);k++){const a=k*2.399+t*.35,dist=rr*(.7+.18*Math.sin(t*3+k));this.glow(ctx,x+Math.cos(a)*dist,y+Math.sin(a)*dist,rr*.3,hue,.18);}
   ctx.restore();
@@ -147,7 +147,9 @@ class TechniqueVFX{
   // Tint the visible scene while retaining its texture and lighting.
   ctx.globalCompositeOperation='color';
   const tint=ctx.createRadialGradient(x,y,0,x,y,R*1.8);
-  tint.addColorStop(0,'rgba(184,51,238,'+power*.74+')');tint.addColorStop(.48,'rgba(174,46,227,'+power*.55+')');tint.addColorStop(1,'rgba(156,40,218,0)');
+  const cool=this.phase==='fusing'||this.phase==='purple'||this.phase==='charging';
+  tint.addColorStop(0,(cool?'rgba(87,64,255,':'rgba(184,51,238,')+power*.74+')');
+  tint.addColorStop(.48,(cool?'rgba(129,65,247,':'rgba(174,46,227,')+power*.55+')');tint.addColorStop(1,'rgba(156,40,218,0)');
   ctx.fillStyle=tint;ctx.fillRect(x-R*1.8,y-R*1.8,R*3.6,R*3.6);
   ctx.globalCompositeOperation='soft-light';
   const light=ctx.createRadialGradient(x,y,0,x,y,R*1.3);
@@ -164,7 +166,7 @@ class TechniqueVFX{
    const pa={x:mid.x+Math.cos(angle)*gap,y:mid.y+Math.sin(angle)*gap},pb={x:mid.x-Math.cos(angle)*gap,y:mid.y-Math.sin(angle)*gap};
    if(u>.4){const power=(u-.4)/.6;this.tint(ctx,W,H,power);this.distortScene(ctx,now,mid.x,mid.y,r,W,H,power,quiet);}
    ctx.save();ctx.globalAlpha=1-ease*.9;this.orb(ctx,pa.x,pa.y,r*(1-ease*.52),'#328aff',t,quiet);this.orb(ctx,pb.x,pb.y,r*(1-ease*.52),'#ff284c',t,quiet);ctx.restore();
-   if(u>.45){ctx.save();ctx.globalAlpha=(u-.45)/.55;this.orb(ctx,mid.x,mid.y,r*.58,'#b867ff',t,quiet);ctx.restore();}
+   if(u>.35)this.fusedLight(ctx,mid.x,mid.y,r*.58,t,quiet,(u-.35)/.65,0);
    this.center=mid;this.radius=r*.58;
   }
   if(state==='purple'||state==='charging'){
@@ -181,7 +183,7 @@ class TechniqueVFX{
    this.distortScene(ctx,now,x,y,r,W,H,.94+.06*pulse-white*.24,quiet,charge);
    this.energyWave(ctx,x,y,size,phase,white,quiet);
    if(state==='charging')this.castingHalo(ctx,x,y,size,t,white,W,H,quiet);
-   this.orb(ctx,x,y,size*(1+.085*pulse),'#b867ff',t,quiet);
+   this.fusedLight(ctx,x,y,size*(1+.085*pulse),t,quiet,1,white);
    if(white>0){
     const light=white*(quiet?.65:1);
     this.glow(ctx,x,y,size*(2.3+.15*pulse),'#ffffff',light*.85);
@@ -238,13 +240,36 @@ class TechniqueVFX{
    ctx.fillStyle=invert?'#fff':'#000';for(let k=0;k<42;k++){const a=k/42*Math.PI*2+.04*Math.sin(k*9),far=Math.hypot(s.W,s.H)*1.6,near=R*(3+(k%7)*2),spread=.004+(k%4)*.003;ctx.beginPath();ctx.moveTo(x+Math.cos(a)*near,y+Math.sin(a)*near);ctx.lineTo(x+Math.cos(a-spread)*far,y+Math.sin(a-spread)*far);ctx.lineTo(x+Math.cos(a+spread)*far,y+Math.sin(a+spread)*far);ctx.closePath();ctx.fill();}}
   this.glow(ctx,x,y,R*1.1,'#c868ff',1);ctx.fillStyle='#09020f';ctx.beginPath();ctx.arc(x,y,R,0,7);ctx.fill();this.ring(ctx,x,y,R*1.08,'#f2c9ff',1);ctx.restore();
  }
+ fusedLight(ctx,x,y,r,t,quiet,progress,white){
+  const fade=progress*progress*(3-2*progress);
+  const strength=fade*(1-.74*white)*(quiet?.58:1);
+  ctx.save();ctx.translate(x,y);
+  // Mix saturated indigo into bright camera pixels before adding soft light.
+  const fog=ctx.createRadialGradient(0,0,0,0,0,r*8);
+  fog.addColorStop(0,'#351cff');fog.addColorStop(.34,'#4934ffbb');
+  fog.addColorStop(.65,'#813dff56');fog.addColorStop(1,'#803dff00');
+  ctx.globalAlpha=strength*.82;ctx.fillStyle=fog;ctx.fillRect(-8*r,-8*r,16*r,16*r);
+  ctx.globalCompositeOperation='screen';
+  // Soft tapered lobes, with a longer diagonal plume and no hard outline.
+  const speed=quiet?.45:1;
+  for(let i=0;i<(quiet?6:10);i++){
+   const theta=1.12+i*2.4+.09*Math.sin(t*2*speed+i);
+   const length=r*(i===0?12:5.5+2.4*Math.cos(i*7.3))*(.58+.42*fade)*(1+.11*Math.sin(t*4*speed+i));
+   ctx.save();ctx.rotate(theta);ctx.scale(length,r*(i===0?2.7:1.2+.6*Math.sin(i*3.8)));
+   const beam=ctx.createRadialGradient(.32,0,0,.32,0,.68);
+   beam.addColorStop(0,i%3?'#536aff':'#a075ff');beam.addColorStop(.46,'#624aff88');beam.addColorStop(1,'#592eff00');
+   ctx.globalAlpha=strength*(i===0?.85:.58);ctx.fillStyle=beam;ctx.fillRect(-.37,-.7,1.38,1.4);ctx.restore();
+  }
+  ctx.globalAlpha=fade;ctx.rotate(1.12);ctx.scale(1.52,1);
+  this.orb(ctx,0,0,r,'#624aff',t,quiet);ctx.restore();
+ }
  energyWave(ctx,x,y,r,phase,white,quiet){
   ctx.save();ctx.globalCompositeOperation='screen';
   for(const offset of [0,.5]){
    const u=(phase+offset)%1,R=r*(2+6*u);
    const wave=ctx.createRadialGradient(x,y,R*.53,x,y,R);
    wave.addColorStop(0,'#a45bff00');
-   wave.addColorStop(.62,white>.45?'#ffffff':'#dcb2ff');
+   wave.addColorStop(.62,white>.45?'#ffffff':'#b9c4ff');
    wave.addColorStop(1,'#b66aff00');
    ctx.globalAlpha=Math.sin(u*Math.PI)*(1-u)*(quiet?.065:.27);
    ctx.fillStyle=wave;ctx.fillRect(x-R,y-R,R*2,R*2);
