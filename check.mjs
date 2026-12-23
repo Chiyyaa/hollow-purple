@@ -58,3 +58,26 @@ console.log('PASS: close fingers with depth mismatch and threshold jitter fuse; 
 
 
 assert.ok(html.includes('exportMusic')&&html.includes('exportCustom')&&html.includes('yuki.m4a'));assert.ok(app.includes("music.src=custom?audioURL:'yuki.m4a?v=6.0'"));
+const seal=hand([0,1]);
+seal[8].x=.46;seal[12].x=.34;
+seal[7].x=.40;seal[11].x=.39;
+for(const h of [seal,seal.map(v=>({...v,x:1-v.x})),seal.map(v=>({...v,x:1-v.y,y:v.x}))]){
+ for(const ratio of [.56,1,1.78])assert.equal(analyse(h,ratio).kind,'cross');
+}
+assert.equal(classify(hand([0,1],-.01)),'merge');
+assert.equal(classify(hand([0,1],0)),'merge');
+const sealMachine=new Technique();
+for(const t of [0,60,120,180])assert.equal(sealMachine.update(analyse(seal),t),'idle');
+assert.equal(sealMachine.update(analyse(seal),240),'domain');
+assert.equal(sealMachine.update('fist',10000),'domain');
+sealMachine.reset();
+for(const t of [0,65,125,350,410])assert.equal(sealMachine.update('cross',t),'idle');
+sealMachine.update('dual',500);sealMachine.update('dual',620);
+sealMachine.update('merge',690);sealMachine.update('merge',900);
+for(const t of [940,1000,1060,1120,1180])sealMachine.update('cross',t);
+assert.equal(sealMachine.state,'domain');
+for(const state of ['purple','charging','shot']){
+ const locked=new Technique();locked.state=state;
+ for(const t of [5,70,140,210,280])assert.equal(locked.update('cross',t),state);
+}
+console.log('PASS: crossed fingers, rotation, mirror, aspect ratio, interrupted seal and locked phases.');

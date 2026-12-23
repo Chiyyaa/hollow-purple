@@ -7,3 +7,8 @@
 .voice-row{position:relative;border:1px solid #6b508355;padding:14px;margin:12px 0;border-radius:4px}.voice-row label{display:block;font-size:14px}.voice-row input{display:block;max-width:100%;font-size:12px;margin:10px 0}.voice-row small{display:block;font-size:11px;color:#ab99bb;overflow-wrap:anywhere;padding-right:45px}.voice-row button{position:absolute;bottom:10px;right:10px;border:1px solid #84649c;background:#352344;border-radius:3px;padding:5px 8px;font-size:12px}#options hr{border:0;border-top:1px solid #ffffff20;margin:24px 0}
 
 .export-track{display:grid;gap:10px;margin-top:22px;font-size:14px}.export-track select{width:100%;min-width:0;background:#251b32;color:#eee5ff;border:1px solid #735689;border-radius:4px;padding:12px;font:inherit}.export-file{display:block;margin-top:18px;font-size:12px;color:#b8a4cc}.export-file input{display:block;width:100%;font-size:12px;margin-top:10px}select:focus-visible{outline:2px solid #c9a5ff;outline-offset:3px}
+#domainDemo{pointer-events:auto;color:#a8e2ff;border-color:#6688b5;padding:8px 0;margin-top:8px;letter-spacing:.12em}
+.in-domain .steps,.in-domain .left-rail{visibility:hidden}
+.in-domain .live-info h2{color:#effaff;letter-spacing:.15em;text-shadow:0 0 24px #61bcff,0 1px 8px #000}
+.in-domain .live-info{top:14%}
+@media(max-height:720px){#domainDemo{margin-top:3px;padding:5px 0}.intro .privacy{margin:5px 0}.intro h1{font-size:95px;margin:12px 0}.intro .start-actions{margin-top:12px}.in-domain .live-info h2{font-size:30px;margin:5px 0}}
