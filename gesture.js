@@ -39,6 +39,23 @@ export function palmSeal(p){
  return offset<.47&&depth<.55&&(tip<-.066||
    (tip<-.018&&dip<.11&&dip-tip>.055&&depth>.075&&offset<.32));
 }
+// In profile, the two fingertips may overlap or be assigned to the wrong finger.
+// Check the projected bend, thumb and foreshortening separately from the 3D model.
+function profileSeal(p,aspect){
+ const dx=(p[8].x+p[12].x-p[5].x-p[9].x)*aspect;
+ const dy=p[8].y+p[12].y-p[5].y-p[9].y;
+ const length=Math.hypot(dx,dy);
+ const span=(i,j)=>Math.hypot((p[j].x-p[i].x)*aspect,p[j].y-p[i].y);
+ const scale=Math.max(span(0,9),span(5,17),.035);
+ if(length<scale*.95||span(8,12)>scale*.39)return false;
+ const lateral=(i,j)=>((p[j].x-p[i].x)*aspect*dy-(p[j].y-p[i].y)*dx)/length/scale;
+ const tip=lateral(8,12),mid=lateral(6,10);
+ const thumbOut=span(4,5)>.38*scale&&span(4,2)>.32*scale&&span(4,9)>.4*scale;
+ const tilted=Math.abs(lateral(5,17))<.76;
+ const bent=Math.abs(mid-tip)>.115&&Math.abs(lateral(7,11)-tip)>.04;
+ const overlapping=Math.abs(tip)<.13&&Math.abs(mid)>.085;
+ return tilted&&thumbOut&&(bent||overlapping);
+}
 export function analyse(p,aspect=1,world=null){
  const flags=[[8,6,5],[12,10,9],[16,14,13],[20,18,17]].map(v=>extended(p,...v));
  const [index,middle]=flags,palm=Math.max(distance(p[5],p[17]),distance(p[0],p[9])*.65,.035);
@@ -49,7 +66,10 @@ export function analyse(p,aspect=1,world=null){
  const local=metric||p.map(q=>({x:q.x*aspect,y:q.y,z:(q.z||0)*aspect}));
  const posture=extended(local,8,6,5)&&extended(local,12,10,9)&&
   !extended(local,16,14,13)&&!extended(local,20,18,17);
- const seal=(posture&&palmSeal(local))||(!metric&&index&&middle&&closure===2&&crossedSeal(p,aspect));
+ const pair=index&&middle&&closure===2;
+ const projected=pair&&crossedSeal(p,aspect);
+ const profile=pair&&profileSeal(p,aspect);
+ const seal=(posture&&palmSeal(local))||projected||profile;
  let kind='other';
  if(seal)kind='cross';
  else if(closure>=3)kind='open';
@@ -57,7 +77,7 @@ export function analyse(p,aspect=1,world=null){
  else if(index)kind='blue';
  else if(middle)kind='red';
  else if(closure===0)kind='fist';
- return {kind,gap,closure,flags};
+ return {kind,gap,closure,flags,profile};
 }
 export function classify(p){return analyse(p).kind;}
 export function shotDirection(p,handedness='Right',mirrored=false){
@@ -72,7 +92,7 @@ export const DOMAIN_MS=3000;
 export const FUSION_MS=1800;
 export class Technique{
  constructor(){this.reset();}
- reset(){this.domainAt=0;this.needRelease=false;this.releaseAt=null;this.crossFrames=0;this.crossLast=0;this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
+ reset(){this.spreadSeen=false;this.domainAt=0;this.needRelease=false;this.releaseAt=null;this.crossFrames=0;this.crossLast=0;this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
  update(input,now,sample=true){
   const gesture=typeof input==='string'?input:input.kind;
   if(this.state==='domain'){
@@ -89,12 +109,13 @@ export class Technique{
   }
   if(sample){
    if(gesture==='cross'&&(['idle','blue','red','dual'].includes(this.state)||
-      (this.state==='fusing'&&(this.crossFrames||now-this.fusionAt<420)))){
-    if(!this.crossFrames||now-this.crossLast>145){this.crossStart=now;this.crossFrames=0;}
+      this.state==='fusing')){
+    if(!this.crossFrames||now-this.crossLast>175){this.crossStart=now;this.crossFrames=0;}
     this.crossLast=now;this.crossFrames++;this.mergeAt=0;
     if(this.crossFrames>=4&&now-this.crossStart>=240){this.state='domain';this.domainAt=now;}
     return this.state;
    }
+   if(this.crossFrames&&now-this.crossLast<115&&['merge','dual','other'].includes(gesture))return this.state;
    this.crossFrames=0;
   }
   if(gesture!==this.candidate){this.candidate=gesture;this.since=now;}
@@ -112,13 +133,16 @@ export class Technique{
   }
   if(gesture==='blue'&&held>70){this.blue=true;this.state='blue';}
   if(gesture==='red'&&held>70){this.red=true;this.state='red';}
+  if(gesture==='dual'&&held>70)this.spreadSeen=true;
+  // Let an already joined pair settle before playing either voice.
+  if(gesture==='merge'&&!this.spreadSeen&&held<320)return this.state;
   if((gesture==='dual'||gesture==='merge')&&held>70){this.blue=true;this.red=true;this.state='dual';}
   // Closing a hand after summoning both colors compresses them, rather than resetting.
   const near=gesture==='merge'||gesture==='fist'||(this.mergeAt&&gesture==='dual'&&typeof input==='object'&&input.gap<.86);
   if(near&&this.blue&&this.red){
    this.lastCloseAt=now;
    if(!this.mergeAt)this.mergeAt=now;
-   if(now-this.mergeAt>180){this.state='fusing';this.fusionAt=now;this.progress=0;}
+   if(now-this.mergeAt>(gesture==='merge'&&typeof input==='object'&&input.gap<.5?340:180)){this.state='fusing';this.fusionAt=now;this.progress=0;}
   }else if(now-this.lastCloseAt>120)this.mergeAt=0;
   return this.state;
  }

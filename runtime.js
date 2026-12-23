@@ -40,6 +40,23 @@ function palmSeal(p){
  return offset<.47&&depth<.55&&(tip<-.066||
    (tip<-.018&&dip<.11&&dip-tip>.055&&depth>.075&&offset<.32));
 }
+// In profile, the two fingertips may overlap or be assigned to the wrong finger.
+// Check the projected bend, thumb and foreshortening separately from the 3D model.
+function profileSeal(p,aspect){
+ const dx=(p[8].x+p[12].x-p[5].x-p[9].x)*aspect;
+ const dy=p[8].y+p[12].y-p[5].y-p[9].y;
+ const length=Math.hypot(dx,dy);
+ const span=(i,j)=>Math.hypot((p[j].x-p[i].x)*aspect,p[j].y-p[i].y);
+ const scale=Math.max(span(0,9),span(5,17),.035);
+ if(length<scale*.95||span(8,12)>scale*.39)return false;
+ const lateral=(i,j)=>((p[j].x-p[i].x)*aspect*dy-(p[j].y-p[i].y)*dx)/length/scale;
+ const tip=lateral(8,12),mid=lateral(6,10);
+ const thumbOut=span(4,5)>.38*scale&&span(4,2)>.32*scale&&span(4,9)>.4*scale;
+ const tilted=Math.abs(lateral(5,17))<.76;
+ const bent=Math.abs(mid-tip)>.115&&Math.abs(lateral(7,11)-tip)>.04;
+ const overlapping=Math.abs(tip)<.13&&Math.abs(mid)>.085;
+ return tilted&&thumbOut&&(bent||overlapping);
+}
 function analyse(p,aspect=1,world=null){
  const flags=[[8,6,5],[12,10,9],[16,14,13],[20,18,17]].map(v=>extended(p,...v));
  const [index,middle]=flags,palm=Math.max(distance(p[5],p[17]),distance(p[0],p[9])*.65,.035);
@@ -50,7 +67,10 @@ function analyse(p,aspect=1,world=null){
  const local=metric||p.map(q=>({x:q.x*aspect,y:q.y,z:(q.z||0)*aspect}));
  const posture=extended(local,8,6,5)&&extended(local,12,10,9)&&
   !extended(local,16,14,13)&&!extended(local,20,18,17);
- const seal=(posture&&palmSeal(local))||(!metric&&index&&middle&&closure===2&&crossedSeal(p,aspect));
+ const pair=index&&middle&&closure===2;
+ const projected=pair&&crossedSeal(p,aspect);
+ const profile=pair&&profileSeal(p,aspect);
+ const seal=(posture&&palmSeal(local))||projected||profile;
  let kind='other';
  if(seal)kind='cross';
  else if(closure>=3)kind='open';
@@ -58,7 +78,7 @@ function analyse(p,aspect=1,world=null){
  else if(index)kind='blue';
  else if(middle)kind='red';
  else if(closure===0)kind='fist';
- return {kind,gap,closure,flags};
+ return {kind,gap,closure,flags,profile};
 }
 function classify(p){return analyse(p).kind;}
 function shotDirection(p,handedness='Right',mirrored=false){
@@ -73,7 +93,7 @@ const DOMAIN_MS=3000;
 const FUSION_MS=1800;
 class Technique{
  constructor(){this.reset();}
- reset(){this.domainAt=0;this.needRelease=false;this.releaseAt=null;this.crossFrames=0;this.crossLast=0;this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
+ reset(){this.spreadSeen=false;this.domainAt=0;this.needRelease=false;this.releaseAt=null;this.crossFrames=0;this.crossLast=0;this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
  update(input,now,sample=true){
   const gesture=typeof input==='string'?input:input.kind;
   if(this.state==='domain'){
@@ -90,12 +110,13 @@ class Technique{
   }
   if(sample){
    if(gesture==='cross'&&(['idle','blue','red','dual'].includes(this.state)||
-      (this.state==='fusing'&&(this.crossFrames||now-this.fusionAt<420)))){
-    if(!this.crossFrames||now-this.crossLast>145){this.crossStart=now;this.crossFrames=0;}
+      this.state==='fusing')){
+    if(!this.crossFrames||now-this.crossLast>175){this.crossStart=now;this.crossFrames=0;}
     this.crossLast=now;this.crossFrames++;this.mergeAt=0;
     if(this.crossFrames>=4&&now-this.crossStart>=240){this.state='domain';this.domainAt=now;}
     return this.state;
    }
+   if(this.crossFrames&&now-this.crossLast<115&&['merge','dual','other'].includes(gesture))return this.state;
    this.crossFrames=0;
   }
   if(gesture!==this.candidate){this.candidate=gesture;this.since=now;}
@@ -113,13 +134,16 @@ class Technique{
   }
   if(gesture==='blue'&&held>70){this.blue=true;this.state='blue';}
   if(gesture==='red'&&held>70){this.red=true;this.state='red';}
+  if(gesture==='dual'&&held>70)this.spreadSeen=true;
+  // Let an already joined pair settle before playing either voice.
+  if(gesture==='merge'&&!this.spreadSeen&&held<320)return this.state;
   if((gesture==='dual'||gesture==='merge')&&held>70){this.blue=true;this.red=true;this.state='dual';}
   // Closing a hand after summoning both colors compresses them, rather than resetting.
   const near=gesture==='merge'||gesture==='fist'||(this.mergeAt&&gesture==='dual'&&typeof input==='object'&&input.gap<.86);
   if(near&&this.blue&&this.red){
    this.lastCloseAt=now;
    if(!this.mergeAt)this.mergeAt=now;
-   if(now-this.mergeAt>180){this.state='fusing';this.fusionAt=now;this.progress=0;}
+   if(now-this.mergeAt>(gesture==='merge'&&typeof input==='object'&&input.gap<.5?340:180)){this.state='fusing';this.fusionAt=now;this.progress=0;}
   }else if(now-this.lastCloseAt>120)this.mergeAt=0;
   return this.state;
  }
@@ -561,7 +585,7 @@ function setPhase(value){if(phase===value)return;phase=value;$('stage').classLis
   vfx.openDomain(active?machine.domainAt:performance.now(),a&&b?{x:(a.x+b.x)/2/W,y:(a.y+b.y)/2/H}:{x:.5,y:.55});
   setStatus('領域展開',true);
  }
- $('phaseLabel').textContent=value==='domain'?'絕對領域 · DOMAIN EXPANSION':'TECHNIQUE ACTIVATED · V7.1';
+ $('phaseLabel').textContent=value==='domain'?'絕對領域 · DOMAIN EXPANSION':'TECHNIQUE ACTIVATED · V7.2';
  if(demo&&value!=='domain')setStatus('手勢效果示範',true);if(value==='blue')voice.cue('blue');if(value==='red')voice.cue('red');if(value==='dual'){voice.cue('blue');voice.cue('red');}if(value==='purple')voice.cue('purple');if(value==='idle')voice.played.clear();$('technique').textContent=labels[value][0];$('hint').textContent=labels[value][1];document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',el.dataset.step===value));if(value==='purple'&&!quiet)navigator.vibrate?.(35);}
 function setStatus(text,ready=false){$('status').textContent=text;$('statusDot').classList.toggle('on',ready);}
 async function loadTracker(){
@@ -597,8 +621,8 @@ function detection(now){
  if(phase==='domain'||!active||video.readyState<2||video.currentTime===lastVideo||now-lastDetect<Math.max(33,Math.min(66,detectCost*1.25)))return;
  lastVideo=video.currentTime;lastDetect=now;
  try{const started=performance.now(),result=tracker.detectForVideo(video,now);detectCost=detectCost*.75+(performance.now()-started)*.25;
-  if(result.landmarks.length){const hand=result.landmarks[0];const detectedSide=result.handedness?.[0]?.[0]?.categoryName||handSide;if(detectedSide===sideCandidate)sideFrames++;else{sideCandidate=detectedSide;sideFrames=1;}if(!seen||sideFrames>=3)handSide=detectedSide;points=handFilter.update(hand.map(mapped),now);seen=now;const state=machine.update(analyse(hand,video.videoWidth/video.videoHeight,result.worldLandmarks?.[0]),now);setPhase(state);if(state==='domain')return;setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=machine.needRelease?'鬆開交叉手勢，重新起式':labels[state][1];}
-  else if(now-seen>220){points=null;drawPoints=null;handFilter.reset();machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
+  if(result.landmarks.length){const hand=result.landmarks[0];const detectedSide=result.handedness?.[0]?.[0]?.categoryName||handSide;if(detectedSide===sideCandidate)sideFrames++;else{sideCandidate=detectedSide;sideFrames=1;}if(!seen||sideFrames>=3)handSide=detectedSide;points=handFilter.update(hand.map(mapped),now);seen=now;const state=machine.update(analyse(hand,video.videoWidth/video.videoHeight,result.worldLandmarks?.[0]),now);setPhase(state);if(state==='domain')return;setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=machine.needRelease?'鬆開交叉手勢，重新起式':machine.crossFrames?'偵測到結印，保持交叉':labels[state][1];}
+  else if(now-seen>220){points=null;drawPoints=null;handFilter.reset();machine.since=now;machine.mergeAt=0;machine.crossFrames=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
  }catch{active=false;stopStream();toast('手勢辨識暫停，請重新啟動鏡頭。');reset();}
 }
 function background(now){ctx.fillStyle='#090811';ctx.fillRect(0,0,W,H);const g=ctx.createRadialGradient(W*.7,H*.45,10,W*.7,H*.45,W*.65);g.addColorStop(0,'#28193e');g.addColorStop(1,'#090811');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);ctx.fillStyle='#bca6db';for(let i=0;i<48;i++){let x=(Math.sin(i*73.7)*.5+.5)*W,y=((i*.139+now*.000008)%1)*H;ctx.globalAlpha=.12+Math.sin(i+now*.0003)*.08;ctx.fillRect(x,y,1,1);}ctx.globalAlpha=1;}

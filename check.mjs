@@ -100,3 +100,25 @@ for(const degrees of [-78,-55,0,55,78]){
  assert.notEqual(analyse(side,1,side).kind,'cross');
 }
 console.log('PASS: tilted crossover versus parallel fingers in depth, 3s exit and rearm.');
+// Approximate profile from the left-hand report. Test when the depth model
+// reports a parallel pair, including brief misses while one tip is hidden.
+const profile=hand([0,1],.04);
+for(const [i,x,y] of [[0,325,1550],[2,537,1380],[4,758,1160],[5,456,1190],[6,557,965],[7,600,848],[8,606,782],[9,376,1200],[10,471,973],[11,558,844],[12,666,755],[13,335,1220],[14,390,1130],[15,395,1200],[16,389,1270],[17,276,1250],[18,341,1190],[19,343,1210],[20,325,1300]]){
+ profile[i]={x:x/866,y:y/1680,z:0};
+}
+const parallel=hand([0,1],.05);
+for(const h of [profile,profile.map(q=>({...q,x:1-q.x}))]){
+ const reading=analyse(h,866/1680,parallel);
+ assert.equal(reading.kind,'cross');
+ const m=new Technique();
+ for(const t of [0,60,120,180,240,300])m.update(t===120?analyse(parallel):reading,t);
+ assert.equal(m.state,'domain');
+}
+assert.equal(analyse(seal,1,parallel).kind,'cross');
+const slow=new Technique();
+slow.update('dual',10);slow.update('dual',100);
+for(const t of [200,260,320,380,440,500])assert.equal(slow.update(analyse(parallel),t),'dual');
+assert.equal(slow.update(analyse(parallel),560),'fusing');
+for(const t of [1200,1260,1320,1380,1440])slow.update('cross',t);
+assert.equal(slow.state,'domain');
+console.log('PASS: side profile, mirrored hand, short occlusion, parallel merge and correction during fusion.');
