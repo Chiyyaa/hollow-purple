@@ -5,7 +5,7 @@ let W=innerWidth,H=innerHeight,dpr=1,stream=null,tracker=null,active=false,demo=
 let audioURL=null,audioContext=null,audioDest=null,audioSource=null,recorder=null;
 music.volume=.65;
 let domainPreview=false,requestId=0,toastTimer=0;
-const labels={domain:['無量空處','領域展開 · 按重置解除'],fusing:['蒼赫融合','牽引・交織・壓縮'],charging:['茈・臨界蓄力','保持收攏，張掌放出'],idle:['待機','伸出食指喚醒蒼，或交叉食指與中指展開領域'],blue:['術式順転「蒼」','保持食指，再伸出中指召喚赫'],red:['術式反転「赫」','同時伸出食指，喚醒蒼'],dual:['蒼 ＋ 赫','兩指靠攏或收攏手指，開始融合'],purple:['虚式「茈」','收攏手指蓄力，再張掌放出'],shot:['虚式、解放','咒力放出・餘波消散後重新起式']};
+const labels={domain:['無量空處','領域展開 · 3 秒後自動解除'],fusing:['蒼赫融合','牽引・交織・壓縮'],charging:['茈・臨界蓄力','保持收攏，張掌放出'],idle:['待機','伸出食指喚醒蒼，或交叉食指與中指展開領域'],blue:['術式順転「蒼」','保持食指，再伸出中指召喚赫'],red:['術式反転「赫」','同時伸出食指，喚醒蒼'],dual:['蒼 ＋ 赫','兩指靠攏或收攏手指，開始融合'],purple:['虚式「茈」','收攏手指蓄力，再張掌放出'],shot:['虚式、解放','咒力放出・餘波消散後重新起式']};
 function toast(text){$('toast').textContent=text;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',6500);}
 function resize(){if(recorder)return;W=$('stage').clientWidth;H=$('stage').clientHeight;dpr=Math.min(devicePixelRatio||1,2,1920/Math.max(W,H),1080/Math.min(W,H));
  const width=Math.max(2,2*Math.round(W*dpr/2)),height=Math.max(2,2*Math.round(H*dpr/2));
@@ -16,10 +16,10 @@ function setPhase(value){if(phase===value)return;phase=value;$('stage').classLis
  if(value==='domain'){
   voice.round();vfx.clear();$('chargeMeter').hidden=true;
   const a=points?.[8],b=points?.[12];
-  vfx.openDomain(performance.now(),a&&b?{x:(a.x+b.x)/2/W,y:(a.y+b.y)/2/H}:{x:.5,y:.55});
+  vfx.openDomain(active?machine.domainAt:performance.now(),a&&b?{x:(a.x+b.x)/2/W,y:(a.y+b.y)/2/H}:{x:.5,y:.55});
   setStatus('領域展開',true);
  }
- $('phaseLabel').textContent=value==='domain'?'絕對領域 · DOMAIN EXPANSION':'TECHNIQUE ACTIVATED · V7.0';
+ $('phaseLabel').textContent=value==='domain'?'絕對領域 · DOMAIN EXPANSION':'TECHNIQUE ACTIVATED · V7.1';
  if(demo&&value!=='domain')setStatus('手勢效果示範',true);if(value==='blue')voice.cue('blue');if(value==='red')voice.cue('red');if(value==='dual'){voice.cue('blue');voice.cue('red');}if(value==='purple')voice.cue('purple');if(value==='idle')voice.played.clear();$('technique').textContent=labels[value][0];$('hint').textContent=labels[value][1];document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',el.dataset.step===value));if(value==='purple'&&!quiet)navigator.vibrate?.(35);}
 function setStatus(text,ready=false){$('status').textContent=text;$('statusDot').classList.toggle('on',ready);}
 async function loadTracker(){
@@ -55,7 +55,7 @@ function detection(now){
  if(phase==='domain'||!active||video.readyState<2||video.currentTime===lastVideo||now-lastDetect<Math.max(33,Math.min(66,detectCost*1.25)))return;
  lastVideo=video.currentTime;lastDetect=now;
  try{const started=performance.now(),result=tracker.detectForVideo(video,now);detectCost=detectCost*.75+(performance.now()-started)*.25;
-  if(result.landmarks.length){const hand=result.landmarks[0];const detectedSide=result.handedness?.[0]?.[0]?.categoryName||handSide;if(detectedSide===sideCandidate)sideFrames++;else{sideCandidate=detectedSide;sideFrames=1;}if(!seen||sideFrames>=3)handSide=detectedSide;points=handFilter.update(hand.map(mapped),now);seen=now;const state=machine.update(analyse(hand,video.videoWidth/video.videoHeight),now);setPhase(state);if(state==='domain')return;setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=labels[state][1];}
+  if(result.landmarks.length){const hand=result.landmarks[0];const detectedSide=result.handedness?.[0]?.[0]?.categoryName||handSide;if(detectedSide===sideCandidate)sideFrames++;else{sideCandidate=detectedSide;sideFrames=1;}if(!seen||sideFrames>=3)handSide=detectedSide;points=handFilter.update(hand.map(mapped),now);seen=now;const state=machine.update(analyse(hand,video.videoWidth/video.videoHeight,result.worldLandmarks?.[0]),now);setPhase(state);if(state==='domain')return;setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=machine.needRelease?'鬆開交叉手勢，重新起式':labels[state][1];}
   else if(now-seen>220){points=null;drawPoints=null;handFilter.reset();machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
  }catch{active=false;stopStream();toast('手勢辨識暫停，請重新啟動鏡頭。');reset();}
 }
@@ -63,9 +63,16 @@ function background(now){ctx.fillStyle='#090811';ctx.fillRect(0,0,W,H);const g=c
 
 function render(now){
  requestAnimationFrame(render);if($('exportDialog').open||document.hidden)return;detection(now);
+ if(phase==='domain'&&now-vfx.portal.at>=DOMAIN_MS){
+  if(domainPreview){reset();return;}
+  if(active){
+   machine.update('other',now,false);vfx.clear();points=drawPoints=null;handFilter.reset();
+   setPhase('idle');setStatus('領域解除',true);$('hint').textContent='鬆開交叉手勢，重新起式';
+  }
+ }
  const dt=Math.min(.06,(now-frameAt)/1000||.016);frameAt=now;
  ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);const t=now/1000;
- if(active&&phase==='domain'&&now-vfx.portal.at>=780){vfx.domain(ctx,now,W,H,quiet);return;}
+ if(active&&phase==='domain'&&now-vfx.portal.at>=780&&now-vfx.portal.at<DOMAIN_MS-400){vfx.domain(ctx,now,W,H,quiet);return;}
  const impactAge=vfx.shot?(now-vfx.shot.at)/1000:99;const grayscale=impactAge>=1.05&&impactAge<1.32?1:0;ctx.save();if(grayscale)ctx.filter='grayscale('+Math.max(0,Math.min(1,grayscale))+') contrast('+(1+grayscale*(quiet?.4:6))+')';
  if(!quiet&&phase==='shot'&&impactAge<1.9){
   const hit=Math.max(0,impactAge-1.05),kick=Math.exp(-impactAge*11)+(impactAge>=1.05?1.55*Math.exp(-hit*4)+1.25*Math.exp(-Math.abs(hit-.27)*10):0);
@@ -88,7 +95,7 @@ function render(now){
   else if(cycle<merged+1700)setPhase('purple');
   else if(cycle<merged+4700){setPhase('charging');machine.chargeAt=base+merged+1700;a.x=W*.48;b.x=W*.52;a.y=b.y=H*.56;}
   else if(cycle<merged+7100){setPhase('shot');}
-  else if(cycle>=15000&&cycle<22000)setPhase('domain');
+  else if(cycle>=15000&&cycle<15000+DOMAIN_MS)setPhase('domain');
   else setPhase('idle');
   
  }else{

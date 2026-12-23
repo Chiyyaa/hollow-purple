@@ -20,15 +20,40 @@ function crossedSeal(p,aspect=1){
  // A parallel pinch or a single jittering landmark cannot form a seal.
  return tips<-.075 && tips>-.75 && distal<.15 && tips<sign*across(6,10)-.04;
 }
-function analyse(p,aspect=1){
+// Project into a palm-local frame so a tilted hand can hide the crossing in 2D.
+function palmSeal(p){
+ const vec=(i,j)=>[p[j].x-p[i].x,p[j].y-p[i].y,(p[j].z||0)-(p[i].z||0)];
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const unit=v=>v.map(n=>n/(Math.hypot(...v)||1));
+ const up=unit(vec(0,9)),span=vec(5,17);
+ const axis=span.map((n,i)=>n-up[i]*dot(span,up));
+ const width=Math.hypot(...axis);
+ if(width<1e-5||width<Math.hypot(...span)*.45)return false;
+ const side=unit(axis),across=(i,j)=>dot(vec(i,j),side)/width;
+ const base=across(5,9),mid=across(6,10),dip=across(7,11),tip=across(8,12);
+ if(base<.12||mid<-.16||tip<-.70||dip>.23||mid-tip<.12)return false;
+ const straight=[5,9].every(i=>dot(vec(i,i+3),up)>.39*width);
+ if(!straight)return false;
+ const offset=Math.abs(dot(vec(8,12),up))/width;
+ const depth=Math.abs(dot(vec(8,12),[up[1]*side[2]-up[2]*side[1],up[2]*side[0]-up[0]*side[2],up[0]*side[1]-up[1]*side[0]]))/width;
+ // Slight overlap needs corroborating depth and an inward bend near the fingertips.
+ return offset<.47&&depth<.55&&(tip<-.066||
+   (tip<-.018&&dip<.11&&dip-tip>.055&&depth>.075&&offset<.32));
+}
+function analyse(p,aspect=1,world=null){
  const flags=[[8,6,5],[12,10,9],[16,14,13],[20,18,17]].map(v=>extended(p,...v));
  const [index,middle]=flags,palm=Math.max(distance(p[5],p[17]),distance(p[0],p[9])*.65,.035);
  const planar=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
  const screenPalm=Math.max(planar(p[5],p[17]),planar(p[0],p[9])*.65,.035);
  const gap=planar(p[8],p[12])/screenPalm,closure=flags.filter(Boolean).length;
+ const metric=world?.length===21?world:null;
+ const local=metric||p.map(q=>({x:q.x*aspect,y:q.y,z:(q.z||0)*aspect}));
+ const posture=extended(local,8,6,5)&&extended(local,12,10,9)&&
+  !extended(local,16,14,13)&&!extended(local,20,18,17);
+ const seal=(posture&&palmSeal(local))||(!metric&&index&&middle&&closure===2&&crossedSeal(p,aspect));
  let kind='other';
- if(closure>=3)kind='open';
- else if(index&&middle&&crossedSeal(p,aspect))kind='cross';
+ if(seal)kind='cross';
+ else if(closure>=3)kind='open';
  else if(index&&middle)kind=gap<.72?'merge':'dual';
  else if(index)kind='blue';
  else if(middle)kind='red';
@@ -44,19 +69,31 @@ function shotDirection(p,handedness='Right',mirrored=false){
  if(length<1e-6)return {x:0,y:-1};
  return {x:dx/length,y:dy/length};
 }
+const DOMAIN_MS=3000;
 const FUSION_MS=1800;
 class Technique{
  constructor(){this.reset();}
- reset(){this.crossFrames=0;this.crossLast=0;this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
+ reset(){this.domainAt=0;this.needRelease=false;this.releaseAt=null;this.crossFrames=0;this.crossLast=0;this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
  update(input,now,sample=true){
   const gesture=typeof input==='string'?input:input.kind;
-  if(this.state==='domain')return this.state;
+  if(this.state==='domain'){
+   if(now-this.domainAt<DOMAIN_MS)return this.state;
+   this.reset();this.needRelease=true;
+   return this.state;
+  }
+  if(this.needRelease){
+   if(!sample)return this.state;
+   if(gesture==='cross'){this.releaseAt=null;return this.state;}
+   this.releaseAt??=now;
+   if(now-this.releaseAt<140)return this.state;
+   this.needRelease=false;
+  }
   if(sample){
    if(gesture==='cross'&&(['idle','blue','red','dual'].includes(this.state)||
       (this.state==='fusing'&&(this.crossFrames||now-this.fusionAt<420)))){
     if(!this.crossFrames||now-this.crossLast>145){this.crossStart=now;this.crossFrames=0;}
     this.crossLast=now;this.crossFrames++;this.mergeAt=0;
-    if(this.crossFrames>=4&&now-this.crossStart>=240)this.state='domain';
+    if(this.crossFrames>=4&&now-this.crossStart>=240){this.state='domain';this.domainAt=now;}
     return this.state;
    }
    this.crossFrames=0;
@@ -396,13 +433,14 @@ class TechniqueVFX{
  domain(ctx,now,W,H,quiet){
   const {at,x,y}=this.portal,t=Math.max(0,(now-at)/1000);
   const u=Math.min(1,t/.78),ease=u*u*(3-2*u),m=Math.min(W,H);
-  const reach=Math.hypot(W,H),edge=reach*(.015+ease);
+  const exit=Math.min(1,Math.max(0,(now-at-DOMAIN_MS+400)/400));
+  const reach=Math.hypot(W,H),edge=reach*(.015+ease)*(1-exit*exit*(3-2*exit));
   const cx=W*(x+(.5-x)*ease),cy=H*(y+(.54-y)*ease);
   const drift=quiet?.28:1,burst=quiet?0:Math.exp(-t*2.9);
   const clock=t*drift+(quiet?0:1.35*(1-burst));
   const R=m*(.137+burst*.095+.004*Math.sin(clock*2));
   ctx.save();
-  if(u<1){ctx.beginPath();ctx.arc(W*x,H*y,edge,0,Math.PI*2);ctx.clip();}
+  if(u<1||exit>0){ctx.beginPath();ctx.arc(exit>0?W*.5:W*x,exit>0?H*.54:H*y,edge,0,Math.PI*2);ctx.clip();}
   ctx.fillStyle='#01020a';ctx.fillRect(0,0,W,H);
   ctx.translate(cx,cy);
   this.glow(ctx,0,0,m*.37,'#102d82',.84);
@@ -509,7 +547,7 @@ let W=innerWidth,H=innerHeight,dpr=1,stream=null,tracker=null,active=false,demo=
 let audioURL=null,audioContext=null,audioDest=null,audioSource=null,recorder=null;
 music.volume=.65;
 let domainPreview=false,requestId=0,toastTimer=0;
-const labels={domain:['無量空處','領域展開 · 按重置解除'],fusing:['蒼赫融合','牽引・交織・壓縮'],charging:['茈・臨界蓄力','保持收攏，張掌放出'],idle:['待機','伸出食指喚醒蒼，或交叉食指與中指展開領域'],blue:['術式順転「蒼」','保持食指，再伸出中指召喚赫'],red:['術式反転「赫」','同時伸出食指，喚醒蒼'],dual:['蒼 ＋ 赫','兩指靠攏或收攏手指，開始融合'],purple:['虚式「茈」','收攏手指蓄力，再張掌放出'],shot:['虚式、解放','咒力放出・餘波消散後重新起式']};
+const labels={domain:['無量空處','領域展開 · 3 秒後自動解除'],fusing:['蒼赫融合','牽引・交織・壓縮'],charging:['茈・臨界蓄力','保持收攏，張掌放出'],idle:['待機','伸出食指喚醒蒼，或交叉食指與中指展開領域'],blue:['術式順転「蒼」','保持食指，再伸出中指召喚赫'],red:['術式反転「赫」','同時伸出食指，喚醒蒼'],dual:['蒼 ＋ 赫','兩指靠攏或收攏手指，開始融合'],purple:['虚式「茈」','收攏手指蓄力，再張掌放出'],shot:['虚式、解放','咒力放出・餘波消散後重新起式']};
 function toast(text){$('toast').textContent=text;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',6500);}
 function resize(){if(recorder)return;W=$('stage').clientWidth;H=$('stage').clientHeight;dpr=Math.min(devicePixelRatio||1,2,1920/Math.max(W,H),1080/Math.min(W,H));
  const width=Math.max(2,2*Math.round(W*dpr/2)),height=Math.max(2,2*Math.round(H*dpr/2));
@@ -520,10 +558,10 @@ function setPhase(value){if(phase===value)return;phase=value;$('stage').classLis
  if(value==='domain'){
   voice.round();vfx.clear();$('chargeMeter').hidden=true;
   const a=points?.[8],b=points?.[12];
-  vfx.openDomain(performance.now(),a&&b?{x:(a.x+b.x)/2/W,y:(a.y+b.y)/2/H}:{x:.5,y:.55});
+  vfx.openDomain(active?machine.domainAt:performance.now(),a&&b?{x:(a.x+b.x)/2/W,y:(a.y+b.y)/2/H}:{x:.5,y:.55});
   setStatus('領域展開',true);
  }
- $('phaseLabel').textContent=value==='domain'?'絕對領域 · DOMAIN EXPANSION':'TECHNIQUE ACTIVATED · V7.0';
+ $('phaseLabel').textContent=value==='domain'?'絕對領域 · DOMAIN EXPANSION':'TECHNIQUE ACTIVATED · V7.1';
  if(demo&&value!=='domain')setStatus('手勢效果示範',true);if(value==='blue')voice.cue('blue');if(value==='red')voice.cue('red');if(value==='dual'){voice.cue('blue');voice.cue('red');}if(value==='purple')voice.cue('purple');if(value==='idle')voice.played.clear();$('technique').textContent=labels[value][0];$('hint').textContent=labels[value][1];document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',el.dataset.step===value));if(value==='purple'&&!quiet)navigator.vibrate?.(35);}
 function setStatus(text,ready=false){$('status').textContent=text;$('statusDot').classList.toggle('on',ready);}
 async function loadTracker(){
@@ -559,7 +597,7 @@ function detection(now){
  if(phase==='domain'||!active||video.readyState<2||video.currentTime===lastVideo||now-lastDetect<Math.max(33,Math.min(66,detectCost*1.25)))return;
  lastVideo=video.currentTime;lastDetect=now;
  try{const started=performance.now(),result=tracker.detectForVideo(video,now);detectCost=detectCost*.75+(performance.now()-started)*.25;
-  if(result.landmarks.length){const hand=result.landmarks[0];const detectedSide=result.handedness?.[0]?.[0]?.categoryName||handSide;if(detectedSide===sideCandidate)sideFrames++;else{sideCandidate=detectedSide;sideFrames=1;}if(!seen||sideFrames>=3)handSide=detectedSide;points=handFilter.update(hand.map(mapped),now);seen=now;const state=machine.update(analyse(hand,video.videoWidth/video.videoHeight),now);setPhase(state);if(state==='domain')return;setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=labels[state][1];}
+  if(result.landmarks.length){const hand=result.landmarks[0];const detectedSide=result.handedness?.[0]?.[0]?.categoryName||handSide;if(detectedSide===sideCandidate)sideFrames++;else{sideCandidate=detectedSide;sideFrames=1;}if(!seen||sideFrames>=3)handSide=detectedSide;points=handFilter.update(hand.map(mapped),now);seen=now;const state=machine.update(analyse(hand,video.videoWidth/video.videoHeight,result.worldLandmarks?.[0]),now);setPhase(state);if(state==='domain')return;setStatus((handSide==='Left'?'左手':'右手')+'追蹤中',true);$('hint').textContent=machine.needRelease?'鬆開交叉手勢，重新起式':labels[state][1];}
   else if(now-seen>220){points=null;drawPoints=null;handFilter.reset();machine.since=now;machine.mergeAt=0;setStatus('將完整手掌放入鏡頭');$('hint').textContent='找不到手掌，請回到鏡頭中央';if(now-seen>3000&&!['fusing','purple','charging','shot'].includes(machine.state)){machine.reset();setPhase('idle');}}
  }catch{active=false;stopStream();toast('手勢辨識暫停，請重新啟動鏡頭。');reset();}
 }
@@ -567,9 +605,16 @@ function background(now){ctx.fillStyle='#090811';ctx.fillRect(0,0,W,H);const g=c
 
 function render(now){
  requestAnimationFrame(render);if($('exportDialog').open||document.hidden)return;detection(now);
+ if(phase==='domain'&&now-vfx.portal.at>=DOMAIN_MS){
+  if(domainPreview){reset();return;}
+  if(active){
+   machine.update('other',now,false);vfx.clear();points=drawPoints=null;handFilter.reset();
+   setPhase('idle');setStatus('領域解除',true);$('hint').textContent='鬆開交叉手勢，重新起式';
+  }
+ }
  const dt=Math.min(.06,(now-frameAt)/1000||.016);frameAt=now;
  ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);const t=now/1000;
- if(active&&phase==='domain'&&now-vfx.portal.at>=780){vfx.domain(ctx,now,W,H,quiet);return;}
+ if(active&&phase==='domain'&&now-vfx.portal.at>=780&&now-vfx.portal.at<DOMAIN_MS-400){vfx.domain(ctx,now,W,H,quiet);return;}
  const impactAge=vfx.shot?(now-vfx.shot.at)/1000:99;const grayscale=impactAge>=1.05&&impactAge<1.32?1:0;ctx.save();if(grayscale)ctx.filter='grayscale('+Math.max(0,Math.min(1,grayscale))+') contrast('+(1+grayscale*(quiet?.4:6))+')';
  if(!quiet&&phase==='shot'&&impactAge<1.9){
   const hit=Math.max(0,impactAge-1.05),kick=Math.exp(-impactAge*11)+(impactAge>=1.05?1.55*Math.exp(-hit*4)+1.25*Math.exp(-Math.abs(hit-.27)*10):0);
@@ -592,7 +637,7 @@ function render(now){
   else if(cycle<merged+1700)setPhase('purple');
   else if(cycle<merged+4700){setPhase('charging');machine.chargeAt=base+merged+1700;a.x=W*.48;b.x=W*.52;a.y=b.y=H*.56;}
   else if(cycle<merged+7100){setPhase('shot');}
-  else if(cycle>=15000&&cycle<22000)setPhase('domain');
+  else if(cycle>=15000&&cycle<15000+DOMAIN_MS)setPhase('domain');
   else setPhase('idle');
   
  }else{

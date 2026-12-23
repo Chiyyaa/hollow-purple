@@ -19,15 +19,40 @@ export function crossedSeal(p,aspect=1){
  // A parallel pinch or a single jittering landmark cannot form a seal.
  return tips<-.075 && tips>-.75 && distal<.15 && tips<sign*across(6,10)-.04;
 }
-export function analyse(p,aspect=1){
+// Project into a palm-local frame so a tilted hand can hide the crossing in 2D.
+export function palmSeal(p){
+ const vec=(i,j)=>[p[j].x-p[i].x,p[j].y-p[i].y,(p[j].z||0)-(p[i].z||0)];
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const unit=v=>v.map(n=>n/(Math.hypot(...v)||1));
+ const up=unit(vec(0,9)),span=vec(5,17);
+ const axis=span.map((n,i)=>n-up[i]*dot(span,up));
+ const width=Math.hypot(...axis);
+ if(width<1e-5||width<Math.hypot(...span)*.45)return false;
+ const side=unit(axis),across=(i,j)=>dot(vec(i,j),side)/width;
+ const base=across(5,9),mid=across(6,10),dip=across(7,11),tip=across(8,12);
+ if(base<.12||mid<-.16||tip<-.70||dip>.23||mid-tip<.12)return false;
+ const straight=[5,9].every(i=>dot(vec(i,i+3),up)>.39*width);
+ if(!straight)return false;
+ const offset=Math.abs(dot(vec(8,12),up))/width;
+ const depth=Math.abs(dot(vec(8,12),[up[1]*side[2]-up[2]*side[1],up[2]*side[0]-up[0]*side[2],up[0]*side[1]-up[1]*side[0]]))/width;
+ // Slight overlap needs corroborating depth and an inward bend near the fingertips.
+ return offset<.47&&depth<.55&&(tip<-.066||
+   (tip<-.018&&dip<.11&&dip-tip>.055&&depth>.075&&offset<.32));
+}
+export function analyse(p,aspect=1,world=null){
  const flags=[[8,6,5],[12,10,9],[16,14,13],[20,18,17]].map(v=>extended(p,...v));
  const [index,middle]=flags,palm=Math.max(distance(p[5],p[17]),distance(p[0],p[9])*.65,.035);
  const planar=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
  const screenPalm=Math.max(planar(p[5],p[17]),planar(p[0],p[9])*.65,.035);
  const gap=planar(p[8],p[12])/screenPalm,closure=flags.filter(Boolean).length;
+ const metric=world?.length===21?world:null;
+ const local=metric||p.map(q=>({x:q.x*aspect,y:q.y,z:(q.z||0)*aspect}));
+ const posture=extended(local,8,6,5)&&extended(local,12,10,9)&&
+  !extended(local,16,14,13)&&!extended(local,20,18,17);
+ const seal=(posture&&palmSeal(local))||(!metric&&index&&middle&&closure===2&&crossedSeal(p,aspect));
  let kind='other';
- if(closure>=3)kind='open';
- else if(index&&middle&&crossedSeal(p,aspect))kind='cross';
+ if(seal)kind='cross';
+ else if(closure>=3)kind='open';
  else if(index&&middle)kind=gap<.72?'merge':'dual';
  else if(index)kind='blue';
  else if(middle)kind='red';
@@ -43,19 +68,31 @@ export function shotDirection(p,handedness='Right',mirrored=false){
  if(length<1e-6)return {x:0,y:-1};
  return {x:dx/length,y:dy/length};
 }
+export const DOMAIN_MS=3000;
 export const FUSION_MS=1800;
 export class Technique{
  constructor(){this.reset();}
- reset(){this.crossFrames=0;this.crossLast=0;this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
+ reset(){this.domainAt=0;this.needRelease=false;this.releaseAt=null;this.crossFrames=0;this.crossLast=0;this.state='idle';this.since=0;this.candidate='';this.blue=false;this.red=false;this.mergeAt=0;this.lastCloseAt=0;this.shotAt=0;this.fusionAt=0;this.chargeAt=0;this.progress=0;this.readyAt=0;}
  update(input,now,sample=true){
   const gesture=typeof input==='string'?input:input.kind;
-  if(this.state==='domain')return this.state;
+  if(this.state==='domain'){
+   if(now-this.domainAt<DOMAIN_MS)return this.state;
+   this.reset();this.needRelease=true;
+   return this.state;
+  }
+  if(this.needRelease){
+   if(!sample)return this.state;
+   if(gesture==='cross'){this.releaseAt=null;return this.state;}
+   this.releaseAt??=now;
+   if(now-this.releaseAt<140)return this.state;
+   this.needRelease=false;
+  }
   if(sample){
    if(gesture==='cross'&&(['idle','blue','red','dual'].includes(this.state)||
       (this.state==='fusing'&&(this.crossFrames||now-this.fusionAt<420)))){
     if(!this.crossFrames||now-this.crossLast>145){this.crossStart=now;this.crossFrames=0;}
     this.crossLast=now;this.crossFrames++;this.mergeAt=0;
-    if(this.crossFrames>=4&&now-this.crossStart>=240)this.state='domain';
+    if(this.crossFrames>=4&&now-this.crossStart>=240){this.state='domain';this.domainAt=now;}
     return this.state;
    }
    this.crossFrames=0;

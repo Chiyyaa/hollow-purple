@@ -280,13 +280,14 @@ class TechniqueVFX{
  domain(ctx,now,W,H,quiet){
   const {at,x,y}=this.portal,t=Math.max(0,(now-at)/1000);
   const u=Math.min(1,t/.78),ease=u*u*(3-2*u),m=Math.min(W,H);
-  const reach=Math.hypot(W,H),edge=reach*(.015+ease);
+  const exit=Math.min(1,Math.max(0,(now-at-DOMAIN_MS+400)/400));
+  const reach=Math.hypot(W,H),edge=reach*(.015+ease)*(1-exit*exit*(3-2*exit));
   const cx=W*(x+(.5-x)*ease),cy=H*(y+(.54-y)*ease);
   const drift=quiet?.28:1,burst=quiet?0:Math.exp(-t*2.9);
   const clock=t*drift+(quiet?0:1.35*(1-burst));
   const R=m*(.137+burst*.095+.004*Math.sin(clock*2));
   ctx.save();
-  if(u<1){ctx.beginPath();ctx.arc(W*x,H*y,edge,0,Math.PI*2);ctx.clip();}
+  if(u<1||exit>0){ctx.beginPath();ctx.arc(exit>0?W*.5:W*x,exit>0?H*.54:H*y,edge,0,Math.PI*2);ctx.clip();}
   ctx.fillStyle='#01020a';ctx.fillRect(0,0,W,H);
   ctx.translate(cx,cy);
   this.glow(ctx,0,0,m*.37,'#102d82',.84);

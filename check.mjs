@@ -69,7 +69,12 @@ assert.equal(classify(hand([0,1],0)),'merge');
 const sealMachine=new Technique();
 for(const t of [0,60,120,180])assert.equal(sealMachine.update(analyse(seal),t),'idle');
 assert.equal(sealMachine.update(analyse(seal),240),'domain');
-assert.equal(sealMachine.update('fist',10000),'domain');
+assert.equal(sealMachine.update('fist',3239),'domain');
+assert.equal(sealMachine.update('cross',3240,false),'idle');
+for(const t of [3300,3400,3500,3600])assert.equal(sealMachine.update('cross',t),'idle');
+sealMachine.update('fist',3700);sealMachine.update('fist',3860);
+for(const t of [3900,3960,4020,4080,4140])sealMachine.update('cross',t);
+assert.equal(sealMachine.state,'domain');
 sealMachine.reset();
 for(const t of [0,65,125,350,410])assert.equal(sealMachine.update('cross',t),'idle');
 sealMachine.update('dual',500);sealMachine.update('dual',620);
@@ -81,3 +86,17 @@ for(const state of ['purple','charging','shot']){
  for(const t of [5,70,140,210,280])assert.equal(locked.update('cross',t),state);
 }
 console.log('PASS: crossed fingers, rotation, mirror, aspect ratio, interrupted seal and locked phases.');
+const overlap=hand([0,1]);
+overlap[8]={x:.33,y:.27,z:0};overlap[12]={x:.314,y:.25,z:.058};
+overlap[7].x=.33;overlap[11].x=.36;
+for(const degrees of [-78,-55,0,55,78]){
+ const a=degrees*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+ const turn=pts=>pts.map(({x,y,z})=>({x:x*c+z*s,y,z:z*c-x*s}));
+ const real=turn(overlap);
+ const image=real.map(v=>({...v,z:0}));
+ assert.equal(analyse(image,1,real).kind,'cross');
+ const near=hand([0,1],.04);near[12].z=.095;
+ const side=turn(near);
+ assert.notEqual(analyse(side,1,side).kind,'cross');
+}
+console.log('PASS: tilted crossover versus parallel fingers in depth, 3s exit and rearm.');
